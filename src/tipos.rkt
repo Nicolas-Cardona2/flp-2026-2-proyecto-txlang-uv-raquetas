@@ -343,21 +343,15 @@
                 (eopl:error 'tipo-expresion "to-string requiere 1 operando")
                 (let ((tipo-argumento
                        (tipo-expresion (car argumentos) amb)))
-                  (if (or (equal? tipo-argumento (int-tipo))
-                          (equal? tipo-argumento (float-tipo))
-                          (equal? tipo-argumento (string-tipo))
-                          (equal? tipo-argumento (bool-tipo))
-                          (equal? tipo-argumento (char-tipo))
-                          (equal? tipo-argumento (unit-tipo)))
-                      (string-tipo)
-                      (eopl:error 'tipo-expresion "to-string no acepta este tipo: ~s" tipo-argumento)))))
+                  ;; acepta un argumento de cualquier tipo, igual que print
+                  (string-tipo))))
 
           (to-number-prim ()
             (if (not (= (length argumentos) 1))
                 (eopl:error 'tipo-expresion "to-number requiere 1 operando")
                 (if (equal? (tipo-expresion (car argumentos) amb)
                             (string-tipo))
-                    (float-tipo)
+                    (int-tipo)
                     (eopl:error 'tipo-expresion "to-number requiere un argumento tipo string"))))
 
           (print-prim ()
