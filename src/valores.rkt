@@ -1,5 +1,5 @@
 #lang eopl
-;Autores: Laura Sofía Echeverry González 2477067, Santiago Serrano Morales 2477006
+;Autores: Laura Sofía Echeverry González 2477067, Santiago Serrano Morales 2477006, Nicolas Cardona 2477349
 
 (require "sintaxis.rkt")
 
@@ -36,7 +36,13 @@
   (procedimiento-val
    (parametros (list-of symbol?))
    (cuerpo expresion?)
-   (ambiente-definicion (lambda (ambiente) #t))))
+   (ambiente-definicion (lambda (ambiente) #t)))
+
+  ;; Registro: campos en el orden de la declaracion, con su valor
+  (registro-val
+   (nombre symbol?)
+   (campos (list-of symbol?))
+   (valores (list-of valor-expresado?))))
 
 ;;;2. Extractores de valores
 
@@ -77,6 +83,14 @@
       (procedimiento-val (parametros cuerpo ambiente)
         (list parametros cuerpo ambiente))
       (else (eopl:error 'valor-a-procedimiento "Se esperaba un valor de tipo procedimiento")))))
+
+;; Extrae (nombre campos valores) de un registro
+(define valor-a-registro
+  (lambda (valor)
+    (cases valor-expresado valor
+      (registro-val (nombre campos valores)
+        (list nombre campos valores))
+      (else (eopl:error 'valor-a-registro "Se esperaba un valor de tipo registro")))))
 
 ;;;3. Exportacion del modulo
 
