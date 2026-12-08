@@ -5,6 +5,7 @@
 (require "valores.rkt")
 (require "ambiente.rkt")
 (require "almacen.rkt")
+(require (only-in racket/base with-handlers raise))
 
 #|
   Interprete de TxLang-UV
@@ -166,6 +167,39 @@
               (valor-de-campo nombre-campo campos valores))
             (else (eopl:error 'field "field requiere un registro")))))
 
+      #|
+        atomic: abre la transaccion y evalua el cuerpo. si termina bien la
+        confirma y devuelve el valor del cuerpo. si hay un abort, la revierte
+        y evalua el manejador con el mensaje ligado al identificador. el
+        manejador corre fuera del with-handlers, asi que un abort dentro de
+        el lo atrapa la transaccion padre. ✮⋆ ̇
+      |#
+      
+      (atomic-exp (cuerpo identificador manejador)
+        (begin
+          (abrir-transaccion!)
+          (let ([resultado
+                 (with-handlers ([aborto-txlang? (lambda (senal) senal)])
+                   (value-of cuerpo ambiente))])
+            (if (aborto-txlang? resultado)
+                (begin
+                  (revertir-transaccion!)
+                  (value-of manejador
+                            (extender-ambiente
+                             (list identificador)
+                             (list (cadena-val (mensaje-del-aborto resultado)))
+                             ambiente)))
+                (begin
+                  (confirmar-transaccion!)
+                  resultado)))))
+
+      ;; abort: fuera de todo atomic detiene el programa con un error
+      (abort-exp (expresion)
+        (let ([mensaje (valor-a-cadena (value-of expresion ambiente))])
+          (if (transaccion-activa?)
+              (raise (list 'aborto-txlang mensaje))
+              (eopl:error 'abort "abort fuera de un bloque atomic: ~s" mensaje))))
+
       ;; Expresiones pendientes de implementar
       (else (eopl:error 'value-of "Expresion aun no implementada: ~s" exp)))))
 
@@ -218,6 +252,23 @@
       (if (not (= (length declarados) (length dados)))
           (eopl:error 'new "Campos repetidos al construir el registro ~s" nombre)
           #t))))
+
+#|
+  ✮ abort ✮
+  un aborto viaja como un valor propio lanzado con raise, no como
+  exn:fail: asi los eopl:error normales no se confunden con un abort y
+  atomic solo atrapa los abortos.  ̊˖𓍢ִ໋❀
+|#
+
+;; aborto-txlang? : cualquier valor -> boolean
+(define aborto-txlang?
+  (lambda (valor)
+    (and (pair? valor) (eq? (car valor) 'aborto-txlang))))
+
+;; mensaje-del-aborto : aborto -> string
+(define mensaje-del-aborto
+  (lambda (senal)
+    (cadr senal)))
 
 ;;; Evaluacion de condiciones elif
 
