@@ -166,6 +166,134 @@
 (ida-y-vuelta "unparse 14: acceso a campo field" "record Par { a: int, b: int } let p = new Par { a = 1, b = 2 } in field(p, a) end")
 (ida-y-vuelta "unparse 15: programa completo combinado" "record Item { cant: ref(int) } let it = new Item { cant = ref(5) } in atomic set field(it, cant) := 0 onfail (e) -1 end end")
 
+
+;;; Segunda entrega: registros (record, new, field)
+(eopl:printf "~%== Segunda entrega: registros ==~%")
+
+;; indica si "parte" aparece dentro de "texto"
+(define contiene?
+  (lambda (texto parte)
+    (let ((n (string-length texto))
+          (m (string-length parte)))
+      (letrec ((desde
+                (lambda (i)
+                  (cond
+                    ((> (+ i m) n) #f)
+                    ((string=? (substring texto i (+ i m)) parte) #t)
+                    (else (desde (+ i 1)))))))
+        (desde 0)))))
+
+;; corre el programa saltandose el chequeador, para alcanzar los errores
+;; que el interprete detecta por su cuenta
+(define correr-sin-chequeo
+  (lambda (texto)
+    (let ((pgm (scan&parse texto)))
+      (cases programa pgm
+        (un-programa (registros cuerpo)
+          (begin
+            (inicializar-almacen!)
+            (registrar-declaraciones! registros)
+            (valor->texto (value-of cuerpo (crear-ambiente-vacio)))))))))
+
+;; el interprete aborta con un mensaje que contiene el fragmento dado
+(define prueba-error-dinamico
+  (lambda (etiqueta texto fragmento)
+    (let ((r (with-handlers ((exn:fail? (lambda (e) (string-append "ERROR: " (exn-message e)))))
+               (correr-sin-chequeo texto))))
+      (if (and (empieza-con-error? r) (contiene? r fragmento))
+          (begin (set! pasadas (+ pasadas 1))
+                 (eopl:printf "  ok    ~a  [~a]~%" etiqueta r))
+          (begin (set! fallidas (+ fallidas 1))
+                 (eopl:printf "  FALLA ~a: se esperaba un error con ~s y llego ~s~%"
+                              etiqueta fragmento r))))))
+
+;; construccion y acceso
+(prueba "registro: campos en distinto orden"
+        "record Par { a: int, b: int } let p = new Par { b = 2, a = 1 } in field(p, a) end"
+        "1")
+(prueba "registro: campo string"
+        "record Persona { nombre: string, edad: int } let p = new Persona { nombre = \"Ana\", edad = 30 } in field(p, nombre) end"
+        "Ana")
+(prueba "registro: celda mutable en un campo"
+        "record Caja { v: ref(int) } let c = new Caja { v = ref(1) } in begin set field(c, v) := 5; deref(field(c, v)) end end"
+        "5")
+(prueba "registro: dos nombres, la misma celda"
+        "record Caja { v: ref(int) } let c = new Caja { v = ref(1) } in let d = c in begin set field(d, v) := 9; deref(field(c, v)) end end end"
+        "9")
+(prueba "registro: pasado a un procedimiento"
+        "record Caja { v: ref(int) } let c = new Caja { v = ref(3) }, leer = proc (x: Caja) deref(field(x, v)) end in apply leer (c) end"
+        "3")
+(prueba "registro: dos declaraciones"
+        "record A { x: int } record B { y: int } let a = new A { x = 1 }, b = new B { y = 2 } in +(field(a, x), field(b, y)) end"
+        "3")
+(prueba "registro: anidado"
+        "record Punto { x: int, y: int } record Linea { a: Punto, b: Punto } let l = new Linea { a = new Punto { x = 1, y = 2 }, b = new Punto { x = 3, y = 4 } } in field(field(l, b), y) end"
+        "4")
+
+;; rechazos (los atrapa el chequeador antes de evaluar)
+(prueba-rechazo "registro: field de campo inexistente"
+                "record Par { a: int, b: int } let p = new Par { a = 1, b = 2 } in field(p, c) end")
+(prueba-rechazo "registro: new con un campo que falta"
+                "record Par { a: int, b: int } new Par { a = 1 }")
+(prueba-rechazo "registro: new con un campo que sobra"
+                "record Par { a: int, b: int } new Par { a = 1, b = 2, c = 3 }")
+(prueba-rechazo "registro: new con campo de tipo equivocado"
+                "record Par { a: int, b: int } new Par { a = 1, b = \"x\" }")
+(prueba-rechazo "registro: new de un registro no declarado"
+                "new Fantasma { a = 1 }")
+(prueba-rechazo "registro: field sobre un entero"
+                "field(5, a)")
+(prueba-rechazo "registro: campo repetido en new"
+                "record Par { a: int, b: int } new Par { a = 1, a = 2 }")
+
+;; errores que detecta el interprete (sin pasar por el chequeador)
+(prueba-error-dinamico "registro (dinamico): falta un campo"
+                       "record Par { a: int, b: int } new Par { a = 1 }"
+                       "Falta el campo")
+(prueba-error-dinamico "registro (dinamico): sobra un campo"
+                       "record Par { a: int, b: int } new Par { a = 1, b = 2, c = 3 }"
+                       "no existe en el registro")
+(prueba-error-dinamico "registro (dinamico): campo repetido"
+                       "record Par { a: int, b: int } new Par { a = 1, b = 2, a = 3 }"
+                       "repetidos")
+(prueba-error-dinamico "registro (dinamico): field inexistente"
+                       "record Par { a: int, b: int } let p = new Par { a = 1, b = 2 } in field(p, c) end"
+                       "no existe en el registro")
+(prueba-error-dinamico "registro (dinamico): registro no declarado"
+                       "new Fantasma { a = 1 }"
+                       "no esta declarado")
+(prueba-error-dinamico "registro (dinamico): field sobre un no registro"
+                       "field(5, a)"
+                       "requiere un registro")
+
+
+;;; to-string y to-number segun el enunciado del profesor
+(eopl:printf "~%== to-string y to-number ==~%")
+(prueba "to-number devuelve un entero"
+        "+(to-number(\"20\"), 5)"
+        "25")
+(prueba "to-number con negativo"
+        "to-number(\"-7\")"
+        "-7")
+(prueba-rechazo "to-number de una cadena decimal falla al ejecutar"
+                "to-number(\"3.14\")")
+(prueba-rechazo "to-number de una cadena no numerica falla al ejecutar"
+                "to-number(\"hola\")")
+(prueba-rechazo "to-number exige argumento string (chequeador)"
+                "to-number(5)")
+(prueba "to-string acepta una referencia"
+        "to-string(ref(1))"
+        "<referencia>")
+(prueba "to-string acepta un procedimiento"
+        "to-string(proc (x: int) x end)"
+        "<procedimiento>")
+(prueba "to-string acepta un registro"
+        "record Par { a: int, b: int } to-string(new Par { a = 1, b = 2 })"
+        "<registro Par>")
+(prueba "to-string de un booleano"
+        "to-string(true)"
+        "true")
+
 ;;; Resumen
 
 (eopl:printf "~%==========================================~%")
