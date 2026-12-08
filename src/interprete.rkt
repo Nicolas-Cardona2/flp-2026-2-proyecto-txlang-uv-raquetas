@@ -1,5 +1,5 @@
 #lang eopl
-;Autores: Santiago Serrano Morales 2477006
+;Autores: Santiago Serrano Morales 2477006, Nicolas Cardona 2477349
 
 (require "sintaxis.rkt")
 (require "valores.rkt")
@@ -145,8 +145,79 @@
         (value-of cuerpo
          (ambiente-recursivo nombres parametros cuerpos ambiente)))
 
+      ;; Construccion de registros: todos los campos, sin sobrantes, en cualquier orden
+      (new-exp (nombre campos expresiones)
+        (let ([declarados (buscar-declaracion nombre)])
+          (begin
+            (verificar-campos nombre declarados campos)
+            (let ([valores (map (lambda (e) (value-of e ambiente))
+                                expresiones)])
+              (registro-val
+               nombre
+               declarados
+               (map (lambda (c) (valor-de-campo c campos valores))
+                    declarados))))))
+
+      ;; Acceso a un campo de un registro
+      (field-exp (expresion nombre-campo)
+        (let ([valor (value-of expresion ambiente)])
+          (cases valor-expresado valor
+            (registro-val (nombre campos valores)
+              (valor-de-campo nombre-campo campos valores))
+            (else (eopl:error 'field "field requiere un registro")))))
+
       ;; Expresiones pendientes de implementar
       (else (eopl:error 'value-of "Expresion aun no implementada: ~s" exp)))))
+
+;;; Registros: declaraciones y auxiliares
+
+;; Tabla de declaraciones: lista de (nombre . campos-en-orden-declarado)
+(define registros-global '())
+
+(define registrar-declaraciones!
+  (lambda (declaraciones)
+    (set! registros-global
+          (map (lambda (d)
+                 (cases decl-registro d
+                   (un-registro (nombre campos tipos)
+                     (cons nombre campos))))
+               declaraciones))))
+
+(define buscar-declaracion
+  (lambda (nombre)
+    (let ([d (assq nombre registros-global)])
+      (if d
+          (cdr d)
+          (eopl:error 'new "El registro ~s no esta declarado" nombre)))))
+
+;; Busca el valor de un campo en las listas paralelas campos/valores
+(define valor-de-campo
+  (lambda (campo campos valores)
+    (cond
+      [(null? campos)
+       (eopl:error 'field "El campo ~s no existe en el registro" campo)]
+      [(eq? campo (car campos)) (car valores)]
+      [else (valor-de-campo campo (cdr campos) (cdr valores))])))
+
+;; Falta alguno, sobra alguno o hay repetidos
+(define verificar-campos
+  (lambda (nombre declarados dados)
+    (begin
+      (for-each
+       (lambda (c)
+         (if (not (memq c dados))
+             (eopl:error 'new "Falta el campo ~s en el registro ~s" c nombre)
+             #t))
+       declarados)
+      (for-each
+       (lambda (c)
+         (if (not (memq c declarados))
+             (eopl:error 'new "El campo ~s no existe en el registro ~s" c nombre)
+             #t))
+       dados)
+      (if (not (= (length declarados) (length dados)))
+          (eopl:error 'new "Campos repetidos al construir el registro ~s" nombre)
+          #t))))
 
 ;;; Evaluacion de condiciones elif
 
@@ -336,16 +407,20 @@
                 (cadena-val caracter))
               (unit-val ()
                 (cadena-val "unit"))
+              (referencia-val (referencia)
+                (cadena-val "<referencia>"))
+              (procedimiento-val (parametros cuerpo ambiente)
+                (cadena-val "<procedimiento>"))
+              (registro-val (nombre campos valores-campos)
+                (cadena-val (string-append "<registro " (symbol->string nombre) ">")))
               (else (eopl:error 'evaluar-primitiva "No se puede convertir este valor a cadena")))))
 
         (to-number-prim ()
           (let ([cadena (valor-a-cadena (car valores))])
             (let ([numero (string->number cadena)])
-              (if numero
-                  (if (integer? numero)
-                      (entero-val numero)
-                      (flotante-val numero))
-                  (eopl:error 'evaluar-primitiva "La cadena no representa un numero")))))
+              (if (and numero (integer? numero) (exact? numero))
+                  (entero-val numero)
+                  (eopl:error 'evaluar-primitiva "La cadena ~s no representa un entero" cadena)))))
 
         (print-prim ()
           (let ([valor (car valores)])
@@ -365,7 +440,11 @@
               (referencia-val (referencia)
                 (display referencia))
               (procedimiento-val (parametros cuerpo ambiente)
-                (display "<procedimiento>")))
+                (display "<procedimiento>"))
+              (registro-val (nombre campos valores-campos)
+                (display (string-append "<registro "
+                                        (symbol->string nombre)
+                                        ">"))))
             (unit-val)))
 
         (else (eopl:error 'evaluar-primitiva "Primitiva aun no implementada"))))))
@@ -376,4 +455,3 @@
 ;;; 4. Exportacion del modulo
 
 (provide (all-defined-out))
-
