@@ -294,6 +294,82 @@
         "to-string(true)"
         "true")
 
+
+;;; Segunda entrega: casos limite del nucleo
+(eopl:printf "~%== Segunda entrega: casos limite del nucleo ==~%")
+
+;; division flotante y modulo por cero
+(prueba "limite: division flotante"
+        "/(7.0, 2.0)"
+        "3.5")
+(prueba-rechazo "limite: modulo por cero"
+                "%(10, 0)")
+
+
+;;; Segunda entrega: transacciones
+(eopl:printf "~%== Segunda entrega: transacciones ==~%")
+
+;; transacciones exitosas y abortadas
+(prueba "transaccion: confirmacion devuelve el valor del cuerpo"
+        "let a = ref(10), b = ref(20) in atomic begin set a := 30; set b := +(deref(a), deref(b)); deref(b) end onfail (m) -1 end end"
+        "50")
+(prueba "transaccion: lectura tentativa, reversion y mensaje en onfail"
+        "let x = ref(10) in atomic begin set x := 42; if ==(deref(x), 42) then abort(\"vio 42\") else 0 end end onfail (m) if ==(m, \"vio 42\") then deref(x) else -1 end end end"
+        "10")
+(prueba "transaccion: descarte de celda creada con ref al abortar"
+        "let a = ref(1) in begin atomic let tmp = ref(10) in begin set a := 99; abort(\"descartar\") end end onfail (m) unit end; ref(77) end end"
+        "<ref 1>")
+
+;; transacciones anidadas
+(prueba "anidada: hija aborta y padre conserva sus cambios"
+        "let a = ref(1), b = ref(2) in begin atomic begin set a := 10; atomic begin set b := 99; abort(\"fallo hija\") end onfail (m) unit end; set b := +(deref(b), 5) end onfail (m) unit end; +(deref(a), deref(b)) end end"
+        "17")
+(prueba "anidada: abort en onfail de la hija lo atrapa la padre"
+        "let a = ref(1), b = ref(2) in atomic begin set a := 50; atomic begin set b := 80; abort(\"hija\") end onfail (m) abort(concat(\"escalado: \", m)) end; set a := 999; 0 end onfail (m) if ==(m, \"escalado: hija\") then +(deref(a), deref(b)) else -1 end end end"
+        "3")
+(prueba "anidada: hija confirma y padre aborta revierte todo"
+        "let a = ref(1), b = ref(2) in begin atomic begin set a := 10; atomic begin set b := 20; unit end onfail (m) unit end; abort(\"fallo padre\") end onfail (m) unit end; +(deref(a), deref(b)) end end"
+        "3")
+
+;; abort fuera de bloque atomic
+(prueba-rechazo "transaccion: abort fuera de atomic"
+                "abort(\"sin bloque\")")
+
+
+;;; Segunda entrega: chequeo de tipos
+(eopl:printf "~%== Segunda entrega: chequeo de tipos ==~%")
+
+;; inferencia y verificacion con prueba-tipo
+(prueba-tipo "tipos: expresion aritmetica entera"
+             "+(10, *(2, 3))"
+             "int")
+(prueba-tipo "tipos: referencia a entero"
+             "ref(10)"
+             "ref(int)")
+(prueba-tipo "tipos: procedimiento con varios parametros"
+             "proc (x: int, f: bool) if f then to-string(x) else \"no\" end end"
+             "(int, bool -> string)")
+(prueba-tipo "tipos: bloque atomic con abort"
+             "let x = ref(10) in atomic if <(deref(x), 0) then abort(\"negativo\") else deref(x) end onfail (m) -1 end end"
+             "int")
+(prueba-tipo "tipos: registro declarado"
+             "record Cuenta { titular: string, saldo: ref(int) } new Cuenta { titular = \"Ana\", saldo = ref(100) }"
+             "Cuenta")
+
+;; programas mal tipados (rechazados antes de evaluar)
+(prueba-rechazo "mal tipado: condicion de while no booleana"
+                "while \"si\" do unit end")
+(prueba-rechazo "mal tipado: ramas de if con tipos incompatibles"
+                "if true then 1 else \"uno\" end")
+(prueba-rechazo "mal tipado: set con valor de tipo incompatible"
+                "let b = ref(true) in set b := 1 end")
+(prueba-rechazo "mal tipado: deref sobre valor que no es referencia"
+                "deref(5)")
+(prueba-rechazo "mal tipado: atomic con cuerpo y manejador de distinto tipo"
+                "atomic 10 onfail (m) \"fallo\" end")
+(prueba-rechazo "mal tipado: rechazo estatico antes de evaluar division por cero"
+                "begin /(1, 0); +(true, 1) end")
+
 ;;; Resumen
 
 (eopl:printf "~%==========================================~%")
