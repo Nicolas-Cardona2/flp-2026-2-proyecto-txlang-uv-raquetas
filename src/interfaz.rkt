@@ -18,7 +18,9 @@
       (booleano-val (b) (if b "true" "false"))
       (unit-val () "unit")
       (referencia-val (r) (string-append "<ref " (number->string r) ">"))
-      (procedimiento-val (ps cuerpo amb) "<procedimiento>"))))
+      (procedimiento-val (ps cuerpo amb) "<procedimiento>")
+      (registro-val (nombre campos valores)
+        (string-append "<registro " (symbol->string nombre) ">")))))
 
 (define interpretar
   (lambda (texto)
@@ -28,7 +30,9 @@
         (inicializar-almacen!)
         (cases programa pgm
           (un-programa (registros cuerpo)
-            (value-of cuerpo (crear-ambiente-vacio))))))))
+            (begin
+              (registrar-declaraciones! registros)
+              (value-of cuerpo (crear-ambiente-vacio)))))))))
 
 (define correr
   (lambda (texto) (valor->texto (interpretar texto))))

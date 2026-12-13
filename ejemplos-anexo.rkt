@@ -77,7 +77,7 @@
 end"
   "2")
 
-(ejemplo-parsea "Ejemplo 2: una transferencia que se confirma"
+(ejemplo "Ejemplo 2: una transferencia que se confirma"
   "let origen = ref(500), destino = ref(120) in
   begin
     atomic
@@ -93,7 +93,7 @@ end"
 end"
   "300")
 
-(ejemplo-parsea "Ejemplo 3: una transferencia que se revierte"
+(ejemplo "Ejemplo 3: una transferencia que se revierte"
   "let saldo = ref(100) in
   begin
     atomic
@@ -111,7 +111,7 @@ end"
 end"
   "100")
 
-(ejemplo-parsea "Ejemplo 4: transacciones anidadas"
+(ejemplo "Ejemplo 4: transacciones anidadas"
   "let a = ref(1), b = ref(1) in
   begin
     atomic
@@ -134,7 +134,7 @@ end"
 end"
   "unit")
 
-(ejemplo-parsea "Ejemplo 5: un registro con un campo mutable"
+(ejemplo "Ejemplo 5: un registro con un campo mutable"
   "record Cuenta { titular: string, saldo: ref(int) }
 
 let c = new Cuenta { titular = \"Ana Maria\", saldo = ref(300) } in
@@ -169,7 +169,7 @@ in begin
 end"
   "40")
 
-(ejemplo-parsea "Ejemplo 8: lo que la reversión no alcanza"
+(ejemplo "Ejemplo 8: lo que la reversión no alcanza"
   "let x = ref(0) in
   begin
     atomic
@@ -186,12 +186,12 @@ end"
 end"
   "unit")
 
-(ejemplo-parsea "Ejemplo 9: un programa que el chequeador rechaza"
+(ejemplo-rechazado "Ejemplo 9: un programa que el chequeador rechaza"
   "let bandera = ref(true) in
   set bandera := 1
 end")
 
-(ejemplo-parsea "Ejemplo 10: un despacho que se deshace a medias"
+(ejemplo "Ejemplo 10: un despacho que se deshace a medias"
   "record Item { nombre: string, cantidad: ref(int) }
 
 let item = new Item { nombre = \"cable\", cantidad = ref(7) },

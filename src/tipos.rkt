@@ -2,6 +2,7 @@
 ;Autores: Santiago Serrano Morales 2477006
 
 (require "sintaxis.rkt")
+(require "unparse.rkt")
 
 #|
   Chequeador de tipos (realmente es de la segunda entrega pero se adelanta nada mas como para evitar enbutirlo en el interfaz.rkt)
@@ -655,10 +656,13 @@
     (let ((pgm (scan&parse texto)))
       (cases programa pgm
         (un-programa (registros expresion)
-          (let ((ambiente-inicial
-                 (extender-ambiente-registros
-                  registros
-                  (ambiente-tipos-vacio))))
-            (tipo-expresion expresion ambiente-inicial)))))))
+          (let* ((ambiente-inicial
+                  (extender-ambiente-registros
+                   registros
+                   (ambiente-tipos-vacio)))
+                 (t (tipo-expresion expresion ambiente-inicial)))
+            (if (eq? t tipo-abort)
+                "abort"
+                (unparse-tipo t))))))))
 
 (provide (all-defined-out))
