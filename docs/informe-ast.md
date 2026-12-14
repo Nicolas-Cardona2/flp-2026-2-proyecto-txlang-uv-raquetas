@@ -708,13 +708,13 @@ end
 
 **Ambientes y notación:**
 
-- \(\rho_0 = \text{empty-env}\).
-- \(\ell_0 = \text{referencia-val}(0)\) y \(\ell_1 = \text{referencia-val}(1)\).
-- \(\rho_1 = [a \mapsto \ell_0,\ b \mapsto \ell_1]\rho_0\).
-- \(\rho_m = [m \mapsto \text{cadena-val}("hija")]\rho_1\).
-- \(\sigma\) representa `almacen-global`.
-- \(\tau\) representa `pila-transacciones`.
-- \(\operatorname{tx}(n,R)\) representa una transacción con tamaño inicial \(n\) y registro \(R\).
+- $\rho_0 = \text{empty-env}$.
+- $\ell_0 = \text{referencia-val}(0)$ y $\ell_1 = \text{referencia-val}(1)$.
+- $\rho_1 = [a \mapsto \ell_0,\ b \mapsto \ell_1]\rho_0$.
+- $\rho_m = [m \mapsto \text{cadena-val}("hija")]\rho_1$.
+- $\sigma$ representa `almacen-global`.
+- $\tau$ representa `pila-transacciones`.
+- $\operatorname{tx}(n,R)$ representa una transacción con tamaño inicial $n$ y registro $R$.
 
 **Pasos de evaluación:**
 
