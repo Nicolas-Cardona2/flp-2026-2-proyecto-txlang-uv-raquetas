@@ -1,13 +1,11 @@
 #lang eopl
-;Autores: Santiago Serrano Morales 2477006
+;Autores: Santiago Serrano Morales 2477006, Nicolás Cardona García 2477349
 
 (require "sintaxis.rkt")
 (require "unparse.rkt")
 
 #|
-  Chequeador de tipos (realmente es de la segunda entrega pero se adelanta nada mas como para evitar enbutirlo en el interfaz.rkt)
-  en la primera entrega no se implementa, chequear-programa deja pasar
-  el programa y tipo-del-programa avisa que aun no existe
+  Chequeador estatico de tipos de TxLang-UV.
 |#
 
 ; Ambiente de tipos
@@ -88,28 +86,26 @@
           (tipo-expresion cuerpo amb-nuevo))))
 
       (ref-exp (expresion)
-        (ref-tipo (tipo-expresion expresion amb)))
+        (let ((t (tipo-expresion expresion amb)))
+          (if (eq? t tipo-abort) tipo-abort (ref-tipo t))))
 
       (deref-exp (expresion)
-        (let ((tipo-referencia
-               (tipo-expresion expresion amb)))
-          (cases tipo tipo-referencia
-            (ref-tipo (tipo-interno)
-               tipo-interno)
-            (else
-             (eopl:error 'tipo-expresion "deref requiere una referencia, se encontro ~s" tipo-referencia)))))
+        (let ((t (tipo-expresion expresion amb)))
+          (if (eq? t tipo-abort) tipo-abort
+              (cases tipo t
+                (ref-tipo (interno) interno)
+                (else (eopl:error 'tipo-expresion "deref requiere una referencia, se encontro ~s" t))))))
 
       (set-exp (expresion-referencia expresion-valor)
-        (let ((tipo-referencia
-               (tipo-expresion expresion-referencia amb)))
-          (cases tipo tipo-referencia
-            (ref-tipo (tipo-interno)
-              (let ((tipo-valor
-                     (tipo-expresion expresion-valor amb)))
-                (if (equal? tipo-interno tipo-valor)
-                    (unit-tipo)
-                    (eopl:error 'tipo-expresion "set esperaba tipo ~s, se encontro ~s" tipo-interno tipo-valor))))
-              (else (eopl:error 'tipo-expresion "set requiere una referencia, se encontro ~s" tipo-referencia)))))
+        (let ((r (tipo-expresion expresion-referencia amb))
+              (v (tipo-expresion expresion-valor amb)))
+          (if (eq? r tipo-abort) tipo-abort
+              (cases tipo r
+                (ref-tipo (interno)
+                  (if (tipos-compatibles? interno v)
+                      (if (eq? v tipo-abort) tipo-abort (unit-tipo))
+                      (eopl:error 'tipo-expresion "set esperaba tipo ~s, se encontro ~s" interno v)))
+                (else (eopl:error 'tipo-expresion "set requiere una referencia, se encontro ~s" r))))))
 
       (proc-exp (parametros tipos cuerpo)
         (let ((ambiente-parametros
@@ -118,20 +114,17 @@
                      (tipo-expresion cuerpo ambiente-parametros))))
 
       (apply-exp (operador argumentos)
-        (let ((tipo-operador
-               (tipo-expresion operador amb)))
-          (cases tipo tipo-operador
-            (proc-tipo (tipos-parametros tipo-retorno)
-              (if (= (length argumentos)
-                     (length tipos-parametros))
-                  (begin
-                    (revisar-argumentos-aplicacion
-                     argumentos tipos-parametros amb)
-                    tipo-retorno)
-                  (eopl:error 'tipo-expresion "la funcion esperaba ~s argumentos, se recibieron ~s"
-                        (length tipos-parametros)
-                        (length argumentos))))
-              (else (eopl:error 'tipo-expresion "apply requiere una funcion, se encontro ~s" tipo-operador)))))
+        (let ((t (tipo-expresion operador amb)))
+          (if (eq? t tipo-abort)
+              (begin (map (lambda (a) (tipo-expresion a amb)) argumentos) tipo-abort)
+              (cases tipo t
+                (proc-tipo (tipos-parametros tipo-retorno)
+                  (if (= (length argumentos) (length tipos-parametros))
+                      (if (revisar-argumentos-aplicacion argumentos tipos-parametros amb)
+                          tipo-abort tipo-retorno)
+                      (eopl:error 'tipo-expresion "la funcion esperaba ~s argumentos, se recibieron ~s"
+                                  (length tipos-parametros) (length argumentos))))
+                (else (eopl:error 'tipo-expresion "apply requiere una funcion, se encontro ~s" t))))))
 
       (letrec-exp (tipos-retorno nombres parametros
                    tipos-parametros cuerpos cuerpo)
@@ -225,9 +218,9 @@
                     (lambda (expresiones)
                       (if (null? (cdr expresiones))
                           (tipo-expresion (car expresiones) amb)
-                          (begin
-                            (tipo-expresion (car expresiones) amb)
-                            (revisar (cdr expresiones)))))))
+                          (let ((primero (tipo-expresion (car expresiones) amb))
+                                 (resto (revisar (cdr expresiones))))
+                             (if (eq? primero tipo-abort) tipo-abort resto))))))
             (revisar todas))))
 
       (if-exp (condicion entonces condiciones-elif cuerpos-elif sino)
@@ -409,17 +402,12 @@
 
 (define revisar-argumentos-aplicacion
   (lambda (argumentos tipos-parametros amb)
-    (if (null? argumentos)
-        #t
-        (let ((tipo-argumento
-               (tipo-expresion (car argumentos) amb)))
-          (if (equal? tipo-argumento (car tipos-parametros))
-              (revisar-argumentos-aplicacion
-               (cdr argumentos)
-               (cdr tipos-parametros)
-               amb)
-              (eopl:error 'tipo-expresion "argumento esperaba tipo ~s, se encontro ~s" (car tipos-parametros)
-                          tipo-argumento))))))
+    (if (null? argumentos) #f
+        (let ((t (tipo-expresion (car argumentos) amb)))
+          (if (tipos-compatibles? (car tipos-parametros) t)
+              (let ((resto (revisar-argumentos-aplicacion (cdr argumentos) (cdr tipos-parametros) amb)))
+                (or (eq? t tipo-abort) resto))
+              (eopl:error 'tipo-expresion "argumento esperaba tipo ~s, se encontro ~s" (car tipos-parametros) t))))))
 
 ; Funciones Auxiliar para letrec-exp
 
@@ -495,6 +483,10 @@
 ; Funcion Auxiliares de abort
 ; Tipo interno para expresiones que no retornan
 (define tipo-abort 'tipo-abort)
+
+(define tipos-compatibles?
+  (lambda (esperado encontrado)
+    (or (eq? encontrado tipo-abort) (equal? esperado encontrado))))
 
 
 ; Revisa los campos de una construccion new
@@ -617,25 +609,20 @@
   (lambda (argumentos amb nombre solo-enteros?)
     (if (not (= (length argumentos) 2))
         (eopl:error 'tipo-expresion "la operacion ~s requiere dos operandos" nombre)
-        (let ((tipo-izquierdo
-               (tipo-expresion (car argumentos) amb))
-              (tipo-derecho
-               (tipo-expresion (cadr argumentos) amb)))
-          (if solo-enteros?
-              (if (and (equal? tipo-izquierdo (int-tipo))
-                       (equal? tipo-derecho (int-tipo)))
-                  (int-tipo)
-                  (eopl:error 'tipo-expresion "la operacion ~s requiere enteros" nombre))
-              (if (and
-                   (or (equal? tipo-izquierdo (int-tipo))
-                       (equal? tipo-izquierdo (float-tipo)))
-                   (or (equal? tipo-derecho (int-tipo))
-                       (equal? tipo-derecho (float-tipo))))
-                  (if (or (equal? tipo-izquierdo (float-tipo))
-                          (equal? tipo-derecho (float-tipo)))
-                      (float-tipo)
-                      (int-tipo))
-                  (eopl:error 'tipo-expresion "la operacion ~s requiere operandos numericos" nombre)))))))
+        (let ((a (tipo-expresion (car argumentos) amb))
+              (b (tipo-expresion (cadr argumentos) amb)))
+          (cond
+            ((and (tipos-compatibles? (int-tipo) a)
+                  (tipos-compatibles? (int-tipo) b))
+             (if (or (eq? a tipo-abort) (eq? b tipo-abort)) tipo-abort (int-tipo)))
+            ((and (not solo-enteros?)
+                  (tipos-compatibles? (float-tipo) a)
+                  (tipos-compatibles? (float-tipo) b))
+             (if (or (eq? a tipo-abort) (eq? b tipo-abort)) tipo-abort (float-tipo)))
+            (solo-enteros?
+             (eopl:error 'tipo-expresion "la operacion ~s requiere enteros" nombre))
+            (else
+             (eopl:error 'tipo-expresion "la operacion ~s requiere operandos del mismo tipo numerico" nombre)))))))
 
 ; Chequeador de Tipos
 
