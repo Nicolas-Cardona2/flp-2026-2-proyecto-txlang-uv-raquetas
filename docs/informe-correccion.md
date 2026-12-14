@@ -299,13 +299,13 @@ $$
 **Secuencia, condicional y ciclo**
 
 $$
-\frac{\Gamma \vdash e_1 : t_1 \quad \cdots \quad \Gamma \vdash e_k : t_k \quad
-(t_1=\bot \lor \cdots \lor t_{k-1}=\bot \lor t_k=\bot)}
-{\Gamma \vdash \mathtt{begin}\; e_1; \ldots; e_k \;\mathtt{end} : \bot}
-\qquad
-\frac{\Gamma \vdash e_i : t_i \;(1\le i\le k)\quad
-t_i\ne\bot\;(i<k)}
-{\Gamma \vdash \mathtt{begin}\; e_1; \ldots; e_k \;\mathtt{end} : t_k}
+\frac{\Gamma \vdash e_1 : t_1 \quad \cdots \quad \Gamma \vdash e_k : t_k \quad (t_1=\bot \lor \cdots \lor t_{k-1}=\bot \lor t_k=\bot)}
+{\Gamma \vdash \mathtt{begin}; e_1; \ldots; e_k ;\mathtt{end} : \bot}
+$$
+
+$$
+\frac{\Gamma \vdash e_i : t_i \;(1\le i\le k) \quad t_i\ne\bot \;(i\lt k)}
+{\Gamma \vdash \mathtt{begin}; e_1; \ldots; e_k ;\mathtt{end} : t_k}
 $$
 
 $$
