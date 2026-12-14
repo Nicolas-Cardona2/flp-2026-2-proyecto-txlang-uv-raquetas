@@ -396,7 +396,7 @@ $$
 
 #### Limitación conocida
 
-Un procedimiento cuyo cuerpo siempre aborta tiene tipo $\vec{t} \to $\vec{t} \to \texttt{\#retorno-abort}$. Ese tipo no es compatible con un parámetro declarado como $(\vec{t} \to r)$, así que pasarlo como argumento a otra función se rechaza. Aplicarlo directamente, guardarlo en un `let` o usarlo dentro de un `atomic` sí funciona. Si se necesita pasarlo como argumento, se declara con `letrec` indicando el tipo de retorno deseado.
+Un procedimiento cuyo cuerpo siempre aborta tiene tipo $\vec{t} \to \texttt{\#retorno-abort}$. Ese tipo no es compatible con un parámetro declarado como $(\vec{t} \to r)$, así que pasarlo como argumento a otra función se rechaza. Aplicarlo directamente, guardarlo en un `let` o usarlo dentro de un `atomic` sí funciona. Si se necesita pasarlo como argumento, se declara con `letrec` indicando el tipo de retorno deseado.
 
 #### Corrección y terminación
 
