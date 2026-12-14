@@ -15,7 +15,7 @@
 
   (ambiente-tipos-extendido
     (nombre symbol?)
-    (tipo-variable tipo?)
+    (tipo-variable (lambda (t) (or (tipo? t) (eq? t tipo-abort))))
     (ambiente-anterior ambiente-tipos?))
 
   (ambiente-tipos-registro
@@ -74,16 +74,10 @@
         (buscar-tipo amb nombre))
 
       (let-exp (variables valores cuerpo)
-        (let ((tipos-valores  
-               (map (lambda (valor)
-                     (tipo-expresion valor amb))
-                   valores)))
-        (let ((amb-nuevo
-               (extendido-ambiente-tipos
-                 variables
-                 tipos-valores
-                 amb)))
-          (tipo-expresion cuerpo amb-nuevo))))
+        (let ((tipos-valores (map (lambda (v) (tipo-expresion v amb)) valores)))
+          (let ((t (tipo-expresion cuerpo
+                     (extendido-ambiente-tipos variables tipos-valores amb))))
+            (if (memv tipo-abort tipos-valores) tipo-abort t))))
 
       (ref-exp (expresion)
         (let ((t (tipo-expresion expresion amb)))
@@ -110,21 +104,40 @@
       (proc-exp (parametros tipos cuerpo)
         (let ((ambiente-parametros
                (extendido-ambiente-tipos parametros tipos amb)))
-          (proc-tipo tipos
-                     (tipo-expresion cuerpo ambiente-parametros))))
+          (let ((tipo-cuerpo
+                 (tipo-expresion cuerpo ambiente-parametros)))
+            (proc-tipo tipos
+             (if (eq? tipo-cuerpo tipo-abort)
+                 tipo-retorno-abort
+                 tipo-cuerpo)))))
 
       (apply-exp (operador argumentos)
-        (let ((t (tipo-expresion operador amb)))
-          (if (eq? t tipo-abort)
-              (begin (map (lambda (a) (tipo-expresion a amb)) argumentos) tipo-abort)
-              (cases tipo t
-                (proc-tipo (tipos-parametros tipo-retorno)
-                  (if (= (length argumentos) (length tipos-parametros))
-                      (if (revisar-argumentos-aplicacion argumentos tipos-parametros amb)
-                          tipo-abort tipo-retorno)
-                      (eopl:error 'tipo-expresion "la funcion esperaba ~s argumentos, se recibieron ~s"
-                                  (length tipos-parametros) (length argumentos))))
-                (else (eopl:error 'tipo-expresion "apply requiere una funcion, se encontro ~s" t))))))
+                 (let ((t (tipo-expresion operador amb)))
+                   (if (eq? t tipo-abort)
+                       (begin
+                         (map (lambda (a)
+                                (tipo-expresion a amb))
+                              argumentos)
+                         tipo-abort)
+                       (cases tipo t
+                         (proc-tipo (tipos-parametros tipo-retorno)
+                                    (if (= (length argumentos)
+                                           (length tipos-parametros))
+                                        (if (revisar-argumentos-aplicacion
+                                             argumentos tipos-parametros amb)
+                                            tipo-abort
+                                            (if (equal? tipo-retorno
+                                                        tipo-retorno-abort)
+                                                tipo-abort
+                                                tipo-retorno))
+                                        (eopl:error 'tipo-expresion
+                                                    "la funcion esperaba ~s argumentos, se recibieron ~s"
+                                                    (length tipos-parametros)
+                                                    (length argumentos))))
+                         (else
+                          (eopl:error 'tipo-expresion
+                                      "apply requiere una funcion, se encontro ~s"
+                                      t))))))
 
       (letrec-exp (tipos-retorno nombres parametros
                    tipos-parametros cuerpos cuerpo)
@@ -173,7 +186,7 @@
       (abort-exp (expresion)
         (let ((tipo-mensaje
                (tipo-expresion expresion amb)))
-          (if (equal? tipo-mensaje (string-tipo))
+           (if (tipos-compatibles? (string-tipo) tipo-mensaje)
               tipo-abort
               (eopl:error 'tipo-expresion "abort esperaba tipo string, se encontro ~s" tipo-mensaje))))
 
@@ -189,28 +202,18 @@
                 (eopl:error 'tipo-expresion "el registro ~s requiere ~s campos, se recibieron ~s" nombre
                             (length campos-declarados)
                             (length campos))
-                (begin
-                  (revisar-campos-registro
-                   campos
-                   valores
-                   campos-declarados
-                   tipos-declarados
-                   amb)
-                  (registro-tipo nombre))))))
+                 (if (revisar-campos-registro campos valores campos-declarados tipos-declarados amb)
+                     tipo-abort
+                     (registro-tipo nombre))))))
 
       (field-exp (expresion nombre-campo)
-        (let ((tipo-expresion-registro
-               (tipo-expresion expresion amb)))
-          (cases tipo tipo-expresion-registro
-            (registro-tipo (nombre-registro)
-              (let ((datos-registro
-                     (buscar-registro nombre-registro amb)))
-                (buscar-tipo-campo
-                 nombre-campo
-                 (car datos-registro)
-                 (cadr datos-registro))))
-            (else
-             (eopl:error 'tipo-expresion "field requiere un registro, se encontro ~s" tipo-expresion-registro)))))
+        (let ((t (tipo-expresion expresion amb)))
+          (if (eq? t tipo-abort) tipo-abort
+              (cases tipo t
+                (registro-tipo (nombre-registro)
+                  (let ((datos (buscar-registro nombre-registro amb)))
+                    (buscar-tipo-campo nombre-campo (car datos) (cadr datos))))
+                (else (eopl:error 'tipo-expresion "field requiere un registro, se encontro ~s" t))))))
      
       (begin-exp (primera otras)
         (let ((todas (cons primera otras)))
@@ -224,43 +227,21 @@
             (revisar todas))))
 
       (if-exp (condicion entonces condiciones-elif cuerpos-elif sino)
-        (let ((tipo-condicion
-               (tipo-expresion condicion amb)))
-          (if (not (equal? tipo-condicion (bool-tipo)))
+        (let ((c (tipo-expresion condicion amb)))
+          (if (not (tipos-compatibles? (bool-tipo) c))
               (eopl:error 'tipo-expresion "la condicion del if debe ser bool")
-              (let ((tipo-entonces
-                     (tipo-expresion entonces amb))
-                    (tipo-sino
-                     (tipo-expresion sino amb)))
-                (let ((tipo-resultante
-                       (cond
-                         [(eq? tipo-entonces tipo-abort)
-                          tipo-sino]
-
-                         [(eq? tipo-sino tipo-abort)
-                          tipo-entonces]
-
-                         [(equal? tipo-entonces tipo-sino)
-                          tipo-entonces]
-
-                         [else
-                          (eopl:error 'tipo-expresion "las ramas del if deben tener el mismo tipo")])))
-                  (revisar-elif
-                   condiciones-elif
-                   cuerpos-elif
-                   tipo-resultante
-                   amb)
-                  tipo-resultante)))))
+              (let ((t (unificar-ramas (tipo-expresion entonces amb)
+                                       (tipo-expresion sino amb))))
+                (let ((r (revisar-elif condiciones-elif cuerpos-elif t amb)))
+                  (if (eq? c tipo-abort) tipo-abort r))))))
 
       (while-exp (condicion cuerpo)
-         (let ((tipo-condicion
-                (tipo-expresion condicion amb)))
-           (if (not (equal? tipo-condicion (bool-tipo)))
-               (eopl:error 'tipo-expresion "la condicion del while debe ser bool")
-
-               (begin
-                 (tipo-expresion cuerpo amb)
-                 (unit-tipo)))))
+        (let ((c (tipo-expresion condicion amb)))
+          (if (not (tipos-compatibles? (bool-tipo) c))
+              (eopl:error 'tipo-expresion "la condicion del while debe ser bool")
+              (begin
+                (tipo-expresion cuerpo amb)
+                (if (eq? c tipo-abort) tipo-abort (unit-tipo))))))
 
       ; Primitivas
 
@@ -320,41 +301,20 @@
           (concat-prim ()
             (if (not (= (length argumentos) 2))
                 (eopl:error 'tipo-expresion "concat requiere 2 operandos")
-                (begin
-                  (revisar-argumentos-cadena argumentos amb)
-                  (string-tipo))))
+                 (if (revisar-argumentos-cadena argumentos amb)
+                     tipo-abort (string-tipo))))
           
-          (length-prim ()
-            (if (not (= (length argumentos) 1))
-                (eopl:error 'tipo-expresion "length requiere 1 operando")
-                (if (equal? (tipo-expresion (car argumentos) amb)
-                            (string-tipo))
-                    (int-tipo)
-                    (eopl:error 'tipo-expresion "length requiere un argumento tipo string"))))
+           (length-prim ()
+             (revisar-primitiva-unaria argumentos amb 'length (string-tipo) (int-tipo)))
 
-          (to-string-prim ()
-            (if (not (= (length argumentos) 1))
-                (eopl:error 'tipo-expresion "to-string requiere 1 operando")
-                (let ((tipo-argumento
-                       (tipo-expresion (car argumentos) amb)))
-                  ;; acepta un argumento de cualquier tipo, igual que print
-                  (string-tipo))))
+           (to-string-prim ()
+             (revisar-primitiva-unaria argumentos amb 'to-string #f (string-tipo)))
 
-          (to-number-prim ()
-            (if (not (= (length argumentos) 1))
-                (eopl:error 'tipo-expresion "to-number requiere 1 operando")
-                (if (equal? (tipo-expresion (car argumentos) amb)
-                            (string-tipo))
-                    (int-tipo)
-                    (eopl:error 'tipo-expresion "to-number requiere un argumento tipo string"))))
+           (to-number-prim ()
+             (revisar-primitiva-unaria argumentos amb 'to-number (string-tipo) (int-tipo)))
 
-          (print-prim ()
-            (if (not (= (length argumentos) 1))
-                (eopl:error 'tipo-expresion
-                            "print requiere 1 operando")
-                (begin
-                  (tipo-expresion (car argumentos) amb)
-                  (unit-tipo))))
+           (print-prim ()
+             (revisar-primitiva-unaria argumentos amb 'print #f (unit-tipo)))
           
  
     (else
@@ -379,24 +339,23 @@
             (car tipos)
             amb)))))
 
+(define unificar-ramas
+  (lambda (a b)
+    (cond
+      ((eq? a tipo-abort) b)
+      ((eq? b tipo-abort) a)
+      ((equal? a b) a)
+      (else (eopl:error 'tipo-expresion "las ramas del if deben tener el mismo tipo")))))
+
 (define revisar-elif
   (lambda (condiciones cuerpos tipo-esperado amb)
-    (if (null? condiciones)
-        tipo-esperado
-        (let ((tipo-condicion
-               (tipo-expresion (car condiciones) amb))
-              (tipo-cuerpo
-               (tipo-expresion (car cuerpos) amb)))
-          (if (not (equal? tipo-condicion (bool-tipo)))
-              (eopl:error 'tipo-expresion "la condicion del elif debe ser bool")
-              (if (or (eq? tipo-cuerpo tipo-abort)
-                      (equal? tipo-cuerpo tipo-esperado))
-                  (revisar-elif
-                   (cdr condiciones)
-                   (cdr cuerpos)
-                   tipo-esperado
-                   amb)
-                  (eopl:error 'tipo-expresion "las ramas del if deben tener el mismo tipo")))))))
+    (if (null? condiciones) tipo-esperado
+        (let ((c (tipo-expresion (car condiciones) amb))
+              (t (tipo-expresion (car cuerpos) amb)))
+          (if (tipos-compatibles? (bool-tipo) c)
+              (revisar-elif (cdr condiciones) (cdr cuerpos)
+                            (unificar-ramas tipo-esperado t) amb)
+              (eopl:error 'tipo-expresion "la condicion del elif debe ser bool"))))))
 
 ; Funcion Auxiliar para apply-exp
 
@@ -438,7 +397,7 @@
                  (tipo-expresion
                   (car cuerpos)
                   ambiente-parametros)))
-            (if (equal? tipo-cuerpo (car tipos-retorno))
+             (if (tipos-compatibles? (car tipos-retorno) tipo-cuerpo)
                 (revisar-cuerpos-letrec
                  (cdr tipos-retorno)
                  (cdr parametros)
@@ -484,6 +443,10 @@
 ; Tipo interno para expresiones que no retornan
 (define tipo-abort 'tipo-abort)
 
+; Tipo interno para procedimientos cuyo cuerpo siempre aborta (para pruebas extras y que cumpla absolutamente todo
+(define tipo-retorno-abort
+  (registro-tipo (string->symbol "#retorno-abort")))
+
 (define tipos-compatibles?
   (lambda (esperado encontrado)
     (or (eq? encontrado tipo-abort) (equal? esperado encontrado))))
@@ -494,7 +457,7 @@
 (define revisar-campos-registro
   (lambda (campos valores campos-declarados tipos-declarados amb)
     (if (null? campos)
-        #t
+        #f
         (if (memv (car campos) (cdr campos))
             (eopl:error 'tipo-expresion "campo repetido: ~s" (car campos))
             (let ((tipo-esperado
@@ -504,13 +467,11 @@
                     tipos-declarados))
                   (tipo-valor
                    (tipo-expresion (car valores) amb)))
-              (if (equal? tipo-esperado tipo-valor)
-                  (revisar-campos-registro
-                   (cdr campos)
-                   (cdr valores)
-                   campos-declarados
-                   tipos-declarados
-                   amb)
+               (if (tipos-compatibles? tipo-esperado tipo-valor)
+                   (let ((resto (revisar-campos-registro
+                                  (cdr campos) (cdr valores)
+                                  campos-declarados tipos-declarados amb)))
+                     (or (eq? tipo-valor tipo-abort) resto))
                   (eopl:error 'tipo-expresion "campo ~s esperaba tipo ~s, se encontro ~s"
                               (car campos)
                               tipo-esperado
@@ -542,65 +503,56 @@
 (define revisar-comparacion
   (lambda (argumentos amb nombre)
     (if (not (= (length argumentos) 2))
-        (eopl:error 'tipo-expresion
-                    "la operacion ~s requiere dos operandos"
-                    nombre)
-        (let ((tipo-izquierdo
-               (tipo-expresion (car argumentos) amb))
-              (tipo-derecho
-               (tipo-expresion (cadr argumentos) amb)))
-          (if (or (equal? nombre '>)
-                  (equal? nombre '<)
-                  (equal? nombre '>=)
-                  (equal? nombre '<=))
-              (if (and
-                   (or (equal? tipo-izquierdo (int-tipo))
-                       (equal? tipo-izquierdo (float-tipo)))
-                   (or (equal? tipo-derecho (int-tipo))
-                       (equal? tipo-derecho (float-tipo))))
-                  (bool-tipo)
-                  (eopl:error 'tipo-expresion "la operacion ~s requiere operandos numericos" nombre))
-              (if (or
-                   (equal? tipo-izquierdo tipo-derecho)
-                   (and
-                    (or (equal? tipo-izquierdo (int-tipo))
-                        (equal? tipo-izquierdo (float-tipo)))
-                    (or (equal? tipo-derecho (int-tipo))
-                        (equal? tipo-derecho (float-tipo)))))
-                  (bool-tipo)
-                  (eopl:error 'tipo-expresion "los operandos de ~s deben ser del mismo tipo o numericos" nombre)))))))
+        (eopl:error 'tipo-expresion "la operacion ~s requiere dos operandos" nombre)
+        (let ((a (tipo-expresion (car argumentos) amb))
+              (b (tipo-expresion (cadr argumentos) amb)))
+          (let ((numericos (and (tipo-numerico-compatible? a)
+                                (tipo-numerico-compatible? b)))
+                (aborta (or (eq? a tipo-abort) (eq? b tipo-abort))))
+            (if (memv nombre '(> < >= <=))
+                (if numericos
+                    (if aborta tipo-abort (bool-tipo))
+                    (eopl:error 'tipo-expresion "la operacion ~s requiere operandos numericos" nombre))
+                (if (or aborta (equal? a b) numericos)
+                    (if aborta tipo-abort (bool-tipo))
+                    (eopl:error 'tipo-expresion "los operandos de ~s deben ser del mismo tipo o numericos" nombre))))))))
+
+(define tipo-numerico-compatible?
+  (lambda (t)
+    (or (tipos-compatibles? (int-tipo) t)
+        (tipos-compatibles? (float-tipo) t))))
 
 (define revisar-argumentos-logicos
   (lambda (argumentos amb)
-    (if (null? argumentos)
-        #t
-        (let ((tipo-argumento
-               (tipo-expresion (car argumentos) amb)))
-          (if (equal? tipo-argumento (bool-tipo))
-              (revisar-argumentos-logicos
-               (cdr argumentos) amb)
-              (eopl:error 'tipo-expresion "se esperaba tipo bool, se encontro ~s" tipo-argumento))))))
+    (revisar-argumentos-tipo argumentos amb (bool-tipo) 'bool)))
 
 (define revisar-operacion-logica
   (lambda (argumentos amb nombre cantidad)
     (if (not (= (length argumentos) cantidad))
         (eopl:error 'tipo-expresion "la operacion ~s requiere ~s operandos" nombre cantidad)
-        (begin
-          (revisar-argumentos-logicos argumentos amb)
-          (bool-tipo)))))
-
-; Revisa las operaciones aritmeticas de cadena
+        (if (revisar-argumentos-logicos argumentos amb) tipo-abort (bool-tipo)))))
 
 (define revisar-argumentos-cadena
   (lambda (argumentos amb)
-    (if (null? argumentos)
-        #t
-        (let ((tipo-argumento
-               (tipo-expresion (car argumentos) amb)))
-          (if (equal? tipo-argumento (string-tipo))
-              (revisar-argumentos-cadena
-               (cdr argumentos) amb)
-              (eopl:error 'tipo-expresion "se esperaba tipo string, se encontro ~s" tipo-argumento))))))
+    (revisar-argumentos-tipo argumentos amb (string-tipo) 'string)))
+
+(define revisar-argumentos-tipo
+  (lambda (argumentos amb esperado nombre)
+    (if (null? argumentos) #f
+        (let ((t (tipo-expresion (car argumentos) amb)))
+          (if (tipos-compatibles? esperado t)
+              (let ((resto (revisar-argumentos-tipo (cdr argumentos) amb esperado nombre)))
+                (or (eq? t tipo-abort) resto))
+              (eopl:error 'tipo-expresion "se esperaba tipo ~s, se encontro ~s" nombre t))))))
+
+(define revisar-primitiva-unaria
+  (lambda (argumentos amb nombre esperado resultado)
+    (if (not (= (length argumentos) 1))
+        (eopl:error 'tipo-expresion "~a requiere 1 operando" nombre)
+        (let ((t (tipo-expresion (car argumentos) amb)))
+          (if (or (not esperado) (tipos-compatibles? esperado t))
+              (if (eq? t tipo-abort) tipo-abort resultado)
+              (eopl:error 'tipo-expresion "~a requiere un argumento tipo string" nombre))))))
 
 ; Revisa las operaciones aritmeticas binarias
 
