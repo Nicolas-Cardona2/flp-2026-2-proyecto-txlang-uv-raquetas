@@ -228,12 +228,14 @@
 
       (if-exp (condicion entonces condiciones-elif cuerpos-elif sino)
         (let ((c (tipo-expresion condicion amb)))
-          (if (not (tipos-compatibles? (bool-tipo) c))
-              (eopl:error 'tipo-expresion "la condicion del if debe ser bool")
-              (let ((t (unificar-ramas (tipo-expresion entonces amb)
-                                       (tipo-expresion sino amb))))
-                (let ((r (revisar-elif condiciones-elif cuerpos-elif t amb)))
-                  (if (eq? c tipo-abort) tipo-abort r))))))
+          (cond
+            ((eq? c tipo-abort) tipo-abort)
+            ((not (tipos-compatibles? (bool-tipo) c))
+             (eopl:error 'tipo-expresion "la condicion del if debe ser bool"))
+            (else
+             (let ((t (unificar-ramas (tipo-expresion entonces amb)
+                                      (tipo-expresion sino amb))))
+               (revisar-elif condiciones-elif cuerpos-elif t amb))))))
 
       (while-exp (condicion cuerpo)
         (let ((c (tipo-expresion condicion amb)))
@@ -349,13 +351,17 @@
 
 (define revisar-elif
   (lambda (condiciones cuerpos tipo-esperado amb)
-    (if (null? condiciones) tipo-esperado
-        (let ((c (tipo-expresion (car condiciones) amb))
-              (t (tipo-expresion (car cuerpos) amb)))
-          (if (tipos-compatibles? (bool-tipo) c)
-              (revisar-elif (cdr condiciones) (cdr cuerpos)
-                            (unificar-ramas tipo-esperado t) amb)
-              (eopl:error 'tipo-expresion "la condicion del elif debe ser bool"))))))
+    (if (null? condiciones)
+        tipo-esperado
+        (let ((c (tipo-expresion (car condiciones) amb)))
+          (cond
+            ((eq? c tipo-abort) tipo-abort)
+            ((not (tipos-compatibles? (bool-tipo) c))
+             (eopl:error 'tipo-expresion "la condicion del elif debe ser bool"))
+            (else
+             (let ((t (tipo-expresion (car cuerpos) amb)))
+               (revisar-elif (cdr condiciones) (cdr cuerpos)
+                             (unificar-ramas tipo-esperado t) amb))))))))
 
 ; Funcion Auxiliar para apply-exp
 
@@ -449,7 +455,20 @@
 
 (define tipos-compatibles?
   (lambda (esperado encontrado)
-    (or (eq? encontrado tipo-abort) (equal? esperado encontrado))))
+    (cond
+      ((eq? encontrado tipo-abort) #t)
+      ((and (tipo? esperado) (tipo? encontrado))
+       (cases tipo esperado
+         (proc-tipo (tipos-parametros-esperados retorno-esperado)
+           (cases tipo encontrado
+             (proc-tipo (tipos-parametros-encontrados retorno-encontrado)
+               (and
+                (equal? tipos-parametros-esperados tipos-parametros-encontrados)
+                (or (equal? retorno-encontrado tipo-retorno-abort)
+                    (tipos-compatibles? retorno-esperado retorno-encontrado))))
+             (else #f)))
+         (else (equal? esperado encontrado))))
+      (else (equal? esperado encontrado)))))
 
 
 ; Revisa los campos de una construccion new
