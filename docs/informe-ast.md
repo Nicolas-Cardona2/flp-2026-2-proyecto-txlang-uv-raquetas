@@ -714,23 +714,23 @@ end
 - $\rho_m = [m \mapsto \text{cadena-val}("hija")]\rho_1$.
 - $\sigma$ representa `almacen-global`.
 - $\tau$ representa `pila-transacciones`.
-- $\operatorname{tx}(n,R)$ representa una transacción con tamaño inicial $n$ y registro $R$.
+- $\mathrm{tx}(n,R)$ representa una transacción con tamaño inicial $n$ y registro $R$.
 
 **Pasos de evaluación:**
 
-| Paso | Operación | Ambiente | Almacén \(\sigma\) | Pila \(\tau\) | Resultado |
-|---:|---|---|---|---|---|
-| 1 | Evaluar `ref(1)` para `a` y `b` | \(\rho_0\) | \([0\mapsto1,\ 1\mapsto1]\) | `[]` | \(\ell_0,\ell_1\) |
-| 2 | Abrir transacción padre | \(\rho_1\) | \([0\mapsto1,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[])]\) | — |
-| 3 | `set a := 2` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | `unit` |
-| 4 | Abrir transacción hija | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[]),\operatorname{tx}(2,[(0,1)])]\) | — |
-| 5 | `set b := 99` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto99]\) | \([\operatorname{tx}(2,[(1,1)]),\operatorname{tx}(2,[(0,1)])]\) | `unit` |
-| 6 | `abort("hija")` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto99]\) | Sin cambio | Señal de aborto |
-| 7 | Revertir hija | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | — |
-| 8 | Ejecutar manejador hija `unit` | \(\rho_m\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | `unit` |
-| 9 | `set b := +(deref(b), 10)` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | \([\operatorname{tx}(2,[(1,1),(0,1)])]\) | `unit` |
-| 10 | Confirmar transacción padre | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | `[]` | `unit` |
-| 11 | Evaluar `+(deref(a), deref(b))` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | `[]` | `entero-val(13)` |
+| Paso | Operación | Ambiente | Almacén ($\sigma$) | Pila ($\tau$) | Resultado |
+|---|---|---|---|---|---|
+| 1 | Evaluar `ref(1)` para `a` y `b` | $\rho_0$ | $\{0\mapsto 1,\ 1\mapsto 1\}$ | $[\,]$ | $\ell_0,\ell_1$ |
+| 2 | Abrir transacción padre | $\rho_1$ | $\{0\mapsto 1,\ 1\mapsto 1\}$ | $[\mathrm{tx}(2,[\,])]$ | — |
+| 3 | `set a := 2` | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 1\}$ | $[\mathrm{tx}(2,[(0,1)])]$ | `unit` |
+| 4 | Abrir transacción hija | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 1\}$ | $[\mathrm{tx}(2,[(0,1)]),\mathrm{tx}(2,[\,])]$ | — |
+| 5 | `set b := 99` | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 99\}$ | $[\mathrm{tx}(2,[(1,1)]),\mathrm{tx}(2,[(0,1)])]$ | `unit` |
+| 6 | `abort("hija")` | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 99\}$ | Sin cambio | Señal de aborto |
+| 7 | Revertir hija | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 1\}$ | $[\mathrm{tx}(2,[(0,1)])]$ | — |
+| 8 | Ejecutar manejador hija `unit` | $\rho_m$ | $\{0\mapsto 2,\ 1\mapsto 1\}$ | $[\mathrm{tx}(2,[(0,1)])]$ | `unit` |
+| 9 | `set b := +(deref(b), 10)` | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 11\}$ | $[\mathrm{tx}(2,[(1,1),(0,1)])]$ | `unit` |
+| 10 | Confirmar transacción padre | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 11\}$ | $[\,]$ | `unit` |
+| 11 | Evaluar `+(deref(a), deref(b))` | $\rho_1$ | $\{0\mapsto 2,\ 1\mapsto 11\}$ | $[\,]$ | `entero-val(13)` |
 
 La transacción hija revierte únicamente su escritura sobre `b`, restaurándolo a `1`. El padre conserva su escritura sobre `a`, continúa y escribe `11` en `b`. Al confirmar el padre, ambas escrituras quedan en el almacén. El resultado final es \(2+11=13\).
 
