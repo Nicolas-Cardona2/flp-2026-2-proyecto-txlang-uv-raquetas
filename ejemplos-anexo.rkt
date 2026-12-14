@@ -1,3 +1,4 @@
+
 #lang eopl
 ;Autores: Nicolas Cardona 2477349, Laura Sofía Echeverry González 2477067, Santiago Serrano Morales 2477006, Samuel Peña Jaramillo 2477399
 
@@ -50,22 +51,6 @@
                    (eopl:printf "  ok    rechazado: ~a~%" obtenido))
             (begin (set! fallidas (+ fallidas 1))
                    (eopl:printf "  FALLA se esperaba un rechazo y llego ~s~%" obtenido)))))))
-
-;; Primera entrega el ejemplo solo debe parsear y pasar la ida y vuelta de unparse, los argumentos que sobran son para la entrega 2
-(define ejemplo-parsea
-  (lambda (etiqueta texto . resto)
-    (let ((obtenido
-           (with-handlers ((exn:fail? (lambda (e) (string-append "ERROR: " (exn-message e)))))
-             (let* ((una (unparse (scan&parse texto)))
-                    (otra (unparse (scan&parse una))))
-               (if (string=? una otra) "parsea" "ERROR: unparse no es estable")))))
-      (begin
-        (eopl:printf "~%--- ~a ---~%" etiqueta)
-        (if (string=? obtenido "parsea")
-            (begin (set! pasadas (+ pasadas 1))
-                   (eopl:printf "  ok    parsea y unparse es estable (se ejecuta en la entrega 2)~%"))
-            (begin (set! fallidas (+ fallidas 1))
-                   (eopl:printf "  FALLA ~a~%" obtenido)))))))
 
 (ejemplo "Ejemplo 1: una celda y dos escrituras"
   "let c = ref(0) in
