@@ -5,7 +5,7 @@
 **Integrantes del grupo:**
 
 | Nombre | Código | Correo institucional |
-|--------|--------|----------------------|
+|---|---:|---|
 | Santiago Serrano Morales | 2477006 | serrano.santiago@correounivalle.edu.co |
 | Nicolás Cardona García | 2477349 | nicolas.cardona.garcia@correounivalle.edu.co |
 | Laura Sofía Echeverry González | 2477067 | echeverry.laura@correounivalle.edu.co |
@@ -15,338 +15,686 @@
 
 ## 1. Gramática considerada
 
-La sintaxis se implementa con SLLGEN en `src/sintaxis.rkt`. A partir de `especificacion-lexica` y `especificacion-gramatical`, `sllgen:make-define-datatypes` genera los cinco tipos de datos abstractos del AST (`programa`, `decl-registro`, `tipo`, `expresion` y `primitiva`).
+La gramática se implementa mediante SLLGEN en `src/sintaxis.rkt`. La especificación léxica y la gramatical se entregan a `sllgen:make-define-datatypes`, que genera los constructores del AST. La raíz de cada programa es `un-programa(registros, expresion)`: contiene cero o más declaraciones de registros y una expresión principal.
 
-### Especificación léxica
+### 1.1 Especificación léxica
 
-| Token | Patrón en `especificacion-lexica` | Acción | Uso |
+| Token | Patrón implementado | Acción | Uso |
 |---|---|---|---|
 | `espacio` | `(whitespace)` | `skip` | Espacios, tabulaciones y saltos de línea. |
-| `comentario-linea` | `("//" (arbno (not #\newline)))` | `skip` | Comentario de línea hasta fin de renglón. |
-| `comentario-bloque` | `("#\|" (arbno (not #\|)) "\|#")` | `skip` | Comentario de bloque delimitado por `#\|` y `\|#`. |
-| `identificador` | `(letter (arbno (or letter digit "-" "_" "?")))` | `symbol` | Variables, funciones, campos y nombres de registro. |
-| `numero` | `(digit (arbno digit))` y con prefijo `"-"` | `number` | Enteros positivos y negativos. |
-| `flotante` | `(digit (arbno digit) "." digit (arbno digit))` y con `"-"` | `number` | Números de punto flotante. |
-| `cadena` | `("\"" (arbno (not #\")) "\"")` | `string` | Cadenas literales (conservan comillas en el token). |
-| `caracter` | `("'" (not #\') "'")` | `string` | Caracteres literales (conservan comillas en el token). |
+| `comentario-linea` | `("//" (arbno (not #\newline)))` | `skip` | Comentario hasta el fin de línea. |
+| `comentario-bloque` | `("#\|" (arbno (not #\|)) "\|#")` | `skip` | Comentario delimitado por `#\|` y `\|#`; el patrón no admite `|` en su interior. |
+| `identificador` | `(letter (arbno (or letter digit "-" "_" "?")))` | `symbol` | Variables, parámetros, funciones, campos y registros. |
+| `numero` | `(digit (arbno digit))` y `("-" digit (arbno digit))` | `number` | Enteros positivos y negativos. |
+| `flotante` | `(digit (arbno digit) "." digit (arbno digit))` y variante negativa | `number` | Números de punto flotante. |
+| `cadena` | `("\"" (arbno (not #\")) "\"")` | `string` | Cadenas entre comillas dobles. |
+| `caracter` | `("'" (not #\') "'")` | `string` | Un carácter entre comillas simples. |
 
-Las palabras reservadas (`record`, `int`, `float`, `bool`, `string`, `char`, `unit`, `ref`, `true`, `false`, `let`, `in`, `end`, `deref`, `set`, `begin`, `if`, `then`, `elif`, `else`, `while`, `do`, `proc`, `apply`, `letrec`, `atomic`, `onfail`, `abort`, `new`, `field`, `and`, `or`, `not`, `concat`, `length`, `to-string`, `to-number`, `print`) aparecen como literales en la gramática, de modo que SLLGEN las prioriza frente a `identificador`. Como señala el enunciado (sección 2.1), el comentario de bloque no admite `|` adentro porque SLLGEN solo expresa repeticiones de "cualquier carácter menos uno" y no "hasta la primera aparición de la pareja `|#`".
+Las palabras reservadas se escriben como literales de la gramática: `record`, `int`, `float`, `bool`, `string`, `char`, `unit`, `ref`, `true`, `false`, `let`, `in`, `end`, `deref`, `set`, `begin`, `if`, `then`, `elif`, `else`, `while`, `do`, `proc`, `apply`, `letrec`, `atomic`, `onfail`, `abort`, `new`, `field`, `and`, `or`, `not`, `concat`, `length`, `to-string`, `to-number` y `print`.
 
-### Gramática BNF y constructores
+### 1.2 BNF y constructores
 
-La notación `{...}*` corresponde a `arbno` y `{...}*(sep)` a `separated-list` en SLLGEN (cero o más elementos; aridades y completitud de campos se validan en `src/tipos.rkt` y `src/interprete.rkt`).
+La siguiente transcripción sigue las producciones de `src/sintaxis.rkt`. `{...}*` representa cero o más repeticiones y `{...}*(,)` una lista separada por comas.
 
 ```bnf
-<programa> ::= { <decl-registro> }* <expresion>                     un-programa(registros, exp)
-<decl-registro> ::= "record" <identificador> "{" { <identificador> ":" <tipo> }*(,) "}"
-                                                                    un-registro(nombre, campos, tipos)
-<tipo> ::= "int" int-tipo | "float" float-tipo | "bool" bool-tipo | "string" string-tipo
-       ::= "char" char-tipo | "unit" unit-tipo | "ref" "(" <tipo> ")" ref-tipo(subtipo)
-       ::= "(" { <tipo> }*(,) "->" <tipo> ")"                       proc-tipo(tipos-arg, tipo-ret)
-       ::= <identificador>                                          registro-tipo(id)
-<expresion> ::= <numero> lit-exp(numero) | <flotante> flotante-exp(numero)
-            ::= <cadena> cadena-exp(cadena) | <caracter> caracter-exp(caracter)
-            ::= "true" true-exp | "false" false-exp | "unit" unit-exp | <identificador> var-exp(id)
-            ::= "let" { <identificador> "=" <expresion> }*(,) "in" <expresion> "end"
-                                                                    let-exp(variables, expresiones, cuerpo)
-            ::= "ref" "(" <expresion> ")"                           ref-exp(expresion)
-            ::= "deref" "(" <expresion> ")"                         deref-exp(expresion)
-            ::= "set" <expresion> ":=" <expresion>                  set-exp(exp-ref, exp-val)
-            ::= "begin" <expresion> { ";" <expresion> }* "end"      begin-exp(primera-exp, otras-exps)
-            ::= "if" <expresion> "then" <expresion> { "elif" <expresion> "then" <expresion> }*
-                "else" <expresion> "end"                            if-exp(cond, then, c-elifs, e-elifs, else)
-            ::= "while" <expresion> "do" <expresion> "end"          while-exp(condicion, cuerpo)
-            ::= <primitiva> "(" { <expresion> }*(,) ")"             prim-exp(operador, argumentos)
-            ::= "proc" "(" { <identificador> ":" <tipo> }*(,) ")" <expresion> "end"
-                                                                    proc-exp(parametros, tipos, cuerpo)
-            ::= "apply" <expresion> "(" { <expresion> }*(,) ")"     apply-exp(exp-proc, argumentos)
-            ::= "letrec" { <tipo> <identificador> "(" { <identificador> ":" <tipo> }*(,) ")" "=" <expresion> }*
-                "in" <expresion> "end"                              letrec-exp(t-ret, nom, params, t-params, cuerpos, cuerpo)
-            ::= "atomic" <expresion> "onfail" "(" <identificador> ")" <expresion> "end"
-                                                                    atomic-exp(cuerpo, identificador, manejador)
-            ::= "abort" "(" <expresion> ")"                         abort-exp(expresion)
-            ::= "new" <identificador> "{" { <identificador> "=" <expresion> }*(,) "}"
-                                                                    new-exp(nombre, campos, expresiones)
-            ::= "field" "(" <expresion> "," <identificador> ")"     field-exp(expresion, nombre-campo)
-<primitiva> ::= "+" suma-prim | "-" resta-prim | "*" mult-prim | "/" div-prim | "%" mod-prim
-            ::= ">" mayor-prim | "<" menor-prim | ">=" mayor-igual-prim | "<=" menor-igual-prim
-            ::= "==" igual-prim | "!=" diferente-prim | "and" and-prim | "or" or-prim | "not" not-prim
-            ::= "concat" concat-prim | "length" length-prim
-            ::= "to-string" to-string-prim | "to-number" to-number-prim | "print" print-prim
+<programa> ::= { <decl-registro> }* <expresion>
+               un-programa(registros, exp)
+
+<decl-registro> ::= "record" <identificador> "{"
+                    { <identificador> ":" <tipo> }*(,) "}"
+                    un-registro(nombre, campos, tipos)
+
+<tipo> ::= "int"                         int-tipo
+         | "float"                       float-tipo
+         | "bool"                        bool-tipo
+         | "string"                      string-tipo
+         | "char"                        char-tipo
+         | "unit"                        unit-tipo
+         | "ref" "(" <tipo> ")"           ref-tipo(subtipo)
+         | "(" { <tipo> }*(,) "->" <tipo> ")" proc-tipo(tipos-arg, tipo-ret)
+         | <identificador>               registro-tipo(id)
+
+<expresion> ::= <numero>                 lit-exp(numero)
+              | <flotante>               flotante-exp(numero)
+              | <cadena>                 cadena-exp(cadena)
+              | <caracter>               caracter-exp(caracter)
+              | "true"                   true-exp
+              | "false"                  false-exp
+              | "unit"                   unit-exp
+              | <identificador>          var-exp(id)
+              | "let" { <identificador> "=" <expresion> }*(,)
+                "in" <expresion> "end"   let-exp(variables, expresiones, cuerpo)
+              | "ref" "(" <expresion> ")" ref-exp(expresion)
+              | "deref" "(" <expresion> ")" deref-exp(expresion)
+              | "set" <expresion> ":=" <expresion> set-exp(exp-ref, exp-val)
+              | "begin" <expresion> { ";" <expresion> }* "end"
+                                          begin-exp(primera-exp, otras-exps)
+              | "if" <expresion> "then" <expresion>
+                { "elif" <expresion> "then" <expresion> }*
+                "else" <expresion> "end" if-exp(cond, then, c-elifs, e-elifs, else)
+              | "while" <expresion> "do" <expresion> "end"
+                                          while-exp(condicion, cuerpo)
+              | <primitiva> "(" { <expresion> }*(,) ")"
+                                          prim-exp(operador, argumentos)
+              | "proc" "(" { <identificador> ":" <tipo> }*(,) ")"
+                <expresion> "end"        proc-exp(parametros, tipos, cuerpo)
+              | "apply" <expresion> "(" { <expresion> }*(,) ")"
+                                          apply-exp(exp-proc, argumentos)
+              | "letrec" { <tipo> <identificador>
+                "(" { <identificador> ":" <tipo> }*(,) ")" "=" <expresion> }*
+                "in" <expresion> "end"   letrec-exp(t-ret, nom, params, t-params, cuerpos, cuerpo)
+              | "atomic" <expresion> "onfail" "(" <identificador> ")"
+                <expresion> "end"        atomic-exp(cuerpo, identificador, manejador)
+              | "abort" "(" <expresion> ")" abort-exp(expresion)
+              | "new" <identificador> "{"
+                { <identificador> "=" <expresion> }*(,) "}"
+                                          new-exp(nombre, campos, expresiones)
+              | "field" "(" <expresion> "," <identificador> ")"
+                                          field-exp(expresion, nombre-campo)
+
+<primitiva> ::= "+" suma-prim | "-" resta-prim | "*" mult-prim
+              | "/" div-prim | "%" mod-prim
+              | ">" mayor-prim | "<" menor-prim
+              | ">=" mayor-igual-prim | "<=" menor-igual-prim
+              | "==" igual-prim | "!=" diferente-prim
+              | "and" and-prim | "or" or-prim | "not" not-prim
+              | "concat" concat-prim | "length" length-prim
+              | "to-string" to-string-prim | "to-number" to-number-prim
+              | "print" print-prim
 ```
 
-### Decisiones gramaticales
+### 1.3 Decisiones gramaticales
 
-Dos formas sintácticas responden a las limitaciones de un analizador descendente LL(1) de un solo símbolo de anticipación como SLLGEN (enunciado, sección 2.1):
-
-1. **Acceso a campos con `field(e, campo)`:** escribir `<expresion> "." <identificador>` introduciría recursión inmediata por la izquierda, incompatible con el análisis descendente LL(1). Usar el prefijo `field` elimina la recursión por la izquierda.
-2. **Construcción de registros con `new`:** sin la palabra clave `new`, `Cuenta { ... }` comenzaría por `<identificador>` igual que `var-exp`, por lo que el parser no podría distinguir ambas producciones con un solo token de anticipación.
-
-Las anotaciones `<tipo>` forman parte del AST (`un-registro`, `proc-exp`, `letrec-exp`): `src/tipos.rkt` las valida y `src/unparse.rkt` las reconstruye, mientras que `value-of` en `src/interprete.rkt` las ignora al evaluar.
+1. **Acceso a campos:** se usa `field(e, campo)` en lugar de `e.campo`. La forma con punto introduciría recursión por la izquierda en `<expresion>`, que no corresponde al análisis descendente LL(1) usado por SLLGEN.
+2. **Construcción de registros:** se usa `new Nombre { ... }`. La palabra `new` permite distinguir la construcción de un registro de una expresión que comienza con un identificador.
+3. **Anotaciones de tipo:** los tipos forman parte del AST en declaraciones de registros, procedimientos y `letrec`. El chequeador los utiliza; el evaluador no los trata como valores de ejecución.
 
 ---
 
 ## 2. Ejemplos de AST
 
-Todo programa procesado por `scan&parse` queda envuelto en una raíz `un-programa(registros, exp)`. Para mantener los árboles compactos, se muestra dicha raíz en el Ejemplo 1 y en los programas con declaraciones `record` (Ejemplos 7 y 9).
+El enunciado, sección 4.2, solicita al menos tres ejemplos por cada punto del proyecto. Para que la cobertura sea verificable, los ejemplos se organizan según los puntos funcionales descritos en las secciones 2.2 a 2.6 del enunciado: estructuras sintácticas, almacén, transacciones, chequeo de tipos y valores. Se presentan tres ejemplos en cada subsección (15 ejemplos en total), además de ejemplos complementarios de las construcciones relevantes. En todos los diagramas se muestra la raíz `un-programa`; los nodos intermedios indican el constructor y sus campos principales.
 
-### Ejemplo 1 — Ligadura `let` con primitiva aritmética
+### 2.1 Estructuras sintácticas (sección 2.2 del enunciado)
 
-```text
-let x = 3 in +(x, 1) end
+#### Ejemplo 1 — Literales y operación aritmética
+
+**Expresión concreta:**
+
+```scheme
++(7.5, 2.5)
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  P["un-programa"] -->|exp| L["let-exp"]
-  L -->|variables| V["lista: x"]
-  L -->|expresiones| N3["lit-exp: 3"]
-  L -->|cuerpo| PR["prim-exp"]
-  PR -->|operador| SP["suma-prim"]
-  PR -->|arg 1| VX["var-exp: x"]
-  PR -->|arg 2| N1["lit-exp: 1"]
+  P["un-programa"] --> E["prim-exp"]
+  E --> O["suma-prim"]
+  E --> A["flotante-exp: 7.5"]
+  E --> B["flotante-exp: 2.5"]
 ```
 
-**Explicación:** `un-programa` recibe la lista vacía de registros y un `let-exp`. El nodo `let-exp` guarda los identificadores `(x)` y sus expresiones iniciales `(lit-exp 3)`, evaluadas en el ambiente exterior. Su cuerpo es un `prim-exp` con `suma-prim` sobre `var-exp: x` y `lit-exp: 1`.
+**Explicación:** el programa contiene una expresión `prim-exp`. Su operador es `suma-prim` y sus argumentos son un entero (`lit-exp`) y un flotante (`flotante-exp`). El árbol conserva la distinción entre ambos constructores literales.
 
-### Ejemplo 2 — Condicional `if` con `elif` y `else`
+#### Ejemplo 2 — Ligaduras `let` y secuencia `begin`
 
-```text
-if >(n, 0) then 1 elif false then 0 else -1 end
+**Expresión concreta:**
+
+```scheme
+let x = 4, y = 6 in
+  begin
+    print(x);
+    +(x, y)
+  end
+end
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  IF["if-exp"] -->|condicion| GT["prim-exp"]
-  GT -->|operador| MP["mayor-prim"]
-  GT -->|arg 1| VN["var-exp: n"]
-  GT -->|arg 2| N0A["lit-exp: 0"]
-  IF -->|then| N1["lit-exp: 1"]
-  IF -->|conds-elif| BF["false-exp"]
-  IF -->|exps-elif| N0B["lit-exp: 0"]
-  IF -->|else| NM1["lit-exp: -1"]
+  P["un-programa"] --> L["let-exp"]
+  L --> V["variables: x, y"]
+  L --> I1["expresión inicial 1: lit-exp 4"]
+  L --> I2["expresión inicial 2: lit-exp 6"]
+  L --> B["begin-exp"]
+  B --> PR["prim-exp: print-prim"]
+  PR --> VX["var-exp: x"]
+  B --> S["prim-exp: suma-prim"]
+  S --> X["var-exp: x"]
+  S --> Y["var-exp: y"]
 ```
 
-**Explicación:** `if-exp` almacena la prueba principal, la rama `then`, las listas paralelas `condiciones-elif` y `expresiones-elif`, y la rama `else` obligatoria. El literal `-1` es reconocido por el scanner como un solo token `numero` dentro de `lit-exp`.
+**Explicación:** `let-exp` almacena los identificadores y sus expresiones iniciales en listas paralelas, además del cuerpo. El cuerpo es `begin-exp`, que contiene primero una llamada a `print` y después una suma. Las ligaduras del mismo `let` se evalúan en el ambiente exterior, no se ven entre sí.
 
-### Ejemplo 3 — Procedimiento `proc` con nodos de tipo y `apply`
+#### Ejemplo 3 — Condicional `if`, `elif` y `else`
 
-```text
-proc (f: (int -> bool), x: int) apply f (x) end
+**Expresión concreta:**
+
+```scheme
+if >(n, 0) then "positivo"
+elif ==(n, 0) then "cero"
+else "negativo"
+end
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  P["proc-exp"] -->|parametros| PS["lista: f, x"]
-  P -->|tipo 1| PT["proc-tipo"]
-  PT -->|tipos-arg| TI1["int-tipo"]
-  PT -->|tipo-ret| TB["bool-tipo"]
-  P -->|tipo 2| TI2["int-tipo"]
-  P -->|cuerpo| AP["apply-exp"]
-  AP -->|proc| VF["var-exp: f"]
-  AP -->|arg 1| VX["var-exp: x"]
+  P["un-programa"] --> I["if-exp"]
+  I --> C["condición: prim-exp"]
+  C --> G["mayor-prim"]
+  C --> N["var-exp: n"]
+  C --> Z["lit-exp: 0"]
+  I --> T["then: cadena-exp positivo"]
+  I --> EC["condición elif: prim-exp"]
+  EC --> EQ["igual-prim"]
+  EC --> EN["var-exp: n"]
+  EC --> EZ["lit-exp: 0"]
+  I --> ET["expresión elif: cadena-exp cero"]
+  I --> EL["else: cadena-exp negativo"]
 ```
 
-**Explicación:** `proc-exp` guarda en listas paralelas los parámetros y sus tipos. La anotación `(int -> bool)` produce `proc-tipo` con `int-tipo` y `bool-tipo`. La invocación construye `apply-exp` separando la expresión operador (`var-exp: f`) de su lista de argumentos (`var-exp: x`).
+**Explicación:** `if-exp` contiene la condición principal, su rama `then`, dos listas paralelas para las condiciones y expresiones `elif`, y la rama `else`. Cada comparación se representa mediante `prim-exp` con su constructor de primitiva.
 
-### Ejemplo 4 — Creación de una celda con `ref`
+#### Ejemplo 4 — Ciclo `while`
 
-```text
-let c = ref(10) in c end
+**Expresión concreta:**
+
+```scheme
+let c = ref(0) in
+  while <(deref(c), 3) do
+    set c := +(deref(c), 1)
+  end
+end
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  L["let-exp"] -->|variables| VS["lista: c"]
-  L -->|expresiones| R["ref-exp"]
-  R -->|expresion| N10["lit-exp: 10"]
-  L -->|cuerpo| VC["var-exp: c"]
+  P["un-programa"] --> L["let-exp"]
+  L --> V["variables: c"]
+  L --> R["ref-exp"]
+  R --> Z["lit-exp: 0"]
+  L --> W["while-exp"]
+  W --> C["condición: prim-exp menor-prim"]
+  C --> D["deref-exp"]
+  D --> VC["var-exp: c"]
+  C --> N["lit-exp: 3"]
+  W --> S["set-exp"]
+  S --> SR["var-exp: c"]
+  S --> SUM["prim-exp: suma-prim"]
+  SUM --> SD["deref-exp(var-exp c)"]
+  SUM --> UNO["lit-exp: 1"]
 ```
 
-**Explicación:** `ref-exp` envuelve la expresión inicial `lit-exp: 10`. Al evaluarse, `value-of` reserva una celda en `almacen-global` y liga `c` en el ambiente directamente a la referencia resultante, que devuelve `var-exp: c`.
+**Explicación:** `while-exp` separa la condición del cuerpo. La condición compara el contenido de la referencia `c` con `3`. El cuerpo modifica la celda con `set-exp`. El ciclo devuelve `unit` al terminar.
 
-### Ejemplo 5 — Lectura de una celda con `deref`
+#### Ejemplo 5 — Procedimiento y aplicación
 
-```text
-+(deref(c), 1)
+**Expresión concreta:**
+
+```scheme
+apply proc (x: int) +(x, 1) end (5)
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  PR["prim-exp"] -->|operador| SP["suma-prim"]
-  PR -->|arg 1| DR["deref-exp"]
-  DR -->|expresion| VC["var-exp: c"]
-  PR -->|arg 2| N1["lit-exp: 1"]
+  P["un-programa"] --> A["apply-exp"]
+  A --> PR["proc-exp"]
+  PR --> PA["parámetro: x"]
+  PR --> TI["int-tipo"]
+  PR --> CU["prim-exp: suma-prim"]
+  CU --> VX["var-exp: x"]
+  CU --> U["lit-exp: 1"]
+  A --> AR["argumento: lit-exp 5"]
 ```
 
-**Explicación:** `deref-exp` recibe una subexpresión que debe evaluar a una referencia (`var-exp: c`). Como la lectura retorna el contenido almacenado en la celda, `deref-exp` se compone como argumento directo de `prim-exp`.
+**Explicación:** `apply-exp` tiene como operador una expresión `proc-exp` y como argumento un literal entero. El procedimiento declara el parámetro `x` con tipo `int` y su cuerpo suma uno al valor recibido.
 
-### Ejemplo 6 — Escritura con `set` dentro de `begin`
+#### Ejemplo 6 — Recursión con `letrec`
 
-```text
-begin set c := 5; deref(c) end
+**Expresión concreta:**
+
+```scheme
+letrec
+  int suma(n: int) =
+    if ==(n, 0) then 0
+    else +(n, apply suma (-(n, 1)))
+    end
+in
+  apply suma (3)
+end
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  BG["begin-exp"] -->|primera-exp| ST["set-exp"]
-  ST -->|ref| VC1["var-exp: c"]
-  ST -->|valor| N5["lit-exp: 5"]
-  BG -->|otras-exps| DR["deref-exp"]
-  DR -->|expresion| VC2["var-exp: c"]
+  P["un-programa"] --> LR["letrec-exp"]
+  LR --> RT["tipo retorno: int-tipo"]
+  LR --> FN["nombre: suma"]
+  LR --> PA["parámetro: n"]
+  LR --> PT["tipo parámetro: int-tipo"]
+  LR --> IF["cuerpo: if-exp"]
+  IF --> EQ["prim-exp: igual-prim"]
+  EQ --> VN["var-exp: n"]
+  EQ --> Z["lit-exp: 0"]
+  IF --> T["then: lit-exp 0"]
+  IF --> ELSE["else: prim-exp suma-prim"]
+  ELSE --> N["var-exp: n"]
+  ELSE --> AP["apply-exp: suma"]
+  AP --> SUB["prim-exp: resta-prim"]
+  SUB --> SN["var-exp: n"]
+  SUB --> ONE["lit-exp: 1"]
+  LR --> BODY["cuerpo letrec: apply-exp"]
+  BODY --> NAME["var-exp: suma"]
+  BODY --> ARG["lit-exp: 3"]
 ```
 
-**Explicación:** `begin-exp` separa `primera-exp` de `otras-exps` para garantizar que la secuencia tenga al menos una expresión. El primer paso es `set-exp` (referencia `var-exp: c` y valor `lit-exp: 5`) y el segundo `deref-exp`, cuyo resultado es el del bloque.
+**Explicación:** `letrec-exp` registra el tipo de retorno, el nombre, los parámetros, sus tipos, el cuerpo de la función y la expresión principal. La llamada recursiva aparece como `apply-exp` dentro de la rama `else`.
 
-### Ejemplo 7 — Declaración `record` y construcción con `new`
+#### Ejemplo 7 — Declaración y construcción de registro
 
-```text
-record Par { a: int, b: int }
-new Par { b = 2, a = 1 }
+**Expresión concreta:**
+
+```scheme
+record Persona { edad: int, activo: bool }
+new Persona { activo = true, edad = 20 }
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  P["un-programa"] -->|registros| RG["un-registro: Par"]
-  RG -->|campos| RC["lista: a, b"]
-  RG -->|tipos| RT["lista: int-tipo, int-tipo"]
-  P -->|exp| NW["new-exp: Par"]
-  NW -->|campos| NC["lista: b, a"]
-  NW -->|exp 1| N2["lit-exp: 2"]
-  NW -->|exp 2| N1["lit-exp: 1"]
+  P["un-programa"] --> R["un-registro: Persona"]
+  R --> F1["campo: edad"]
+  F1 --> T1["int-tipo"]
+  R --> F2["campo: activo"]
+  F2 --> T2["bool-tipo"]
+  P --> N["new-exp: Persona"]
+  N --> NF1["campo suministrado: activo"]
+  NF1 --> B["true-exp"]
+  N --> NF2["campo suministrado: edad"]
+  NF2 --> I["lit-exp: 20"]
 ```
 
-**Explicación:** la declaración `record` genera `un-registro` dentro de `un-programa` con sus campos y tipos declarados. El nodo `new-exp` conserva el orden dado en el código fuente (`b`, luego `a`), pues el reordenamiento canónico ocurre al evaluar.
+**Explicación:** la raíz `un-programa` contiene la declaración `un-registro` y la expresión principal `new-exp`. La declaración conserva los campos y sus tipos. La construcción conserva el orden escrito en el código; la validación comprueba que estén todos los campos requeridos y que sus tipos coincidan.
 
-### Ejemplo 8 — Acceso a campo con `field` y `registro-tipo`
+### 2.2 Almacén y referencias (sección 2.3 del enunciado)
 
-```text
-proc (p: Par) field(p, a) end
+#### Ejemplo 8 — Crear una referencia con `ref`
+
+**Expresión concreta:**
+
+```scheme
+let saldo = ref(100) in saldo end
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  P["proc-exp"] -->|parametros| PS["lista: p"]
-  P -->|tipos| RT["registro-tipo: Par"]
-  P -->|cuerpo| FD["field-exp"]
-  FD -->|expresion| VP["var-exp: p"]
-  FD -->|nombre-campo| SA["simbolo: a"]
+  P["un-programa"] --> L["let-exp"]
+  L --> V["variable: saldo"]
+  L --> R["ref-exp"]
+  R --> I["lit-exp: 100"]
+  L --> C["cuerpo: var-exp saldo"]
 ```
 
-**Explicación:** el nombre `Par` del registro actúa como tipo mediante `registro-tipo`. En el cuerpo, `field-exp` recibe la expresión de registro (`var-exp: p`) y el símbolo del campo (`a`), evitando la recursión por la izquierda de la notación con punto.
+**Explicación:** `ref-exp` recibe una expresión inicial. Durante la evaluación se reserva una nueva celda en `almacen-global` y el resultado es una referencia. `let-exp` liga `saldo` a ese valor de referencia.
 
-### Ejemplo 9 — Registro con campo mutable `ref(int)`
+#### Ejemplo 9 — Leer una referencia con `deref`
 
-```text
-record Caja { v: ref(int) }
-new Caja { v = ref(10) }
+**Expresión concreta:**
+
+```scheme
++(deref(saldo), 5)
 ```
+
+**AST:**
 
 ```mermaid
 graph TD
-  P["un-programa"] -->|registros| RG["un-registro: Caja"]
-  RG -->|campo| SV1["simbolo: v"]
-  RG -->|tipo| RFT["ref-tipo"]
-  RFT -->|subtipo| IT["int-tipo"]
-  P -->|exp| NW["new-exp: Caja"]
-  NW -->|campo| SV2["simbolo: v"]
-  NW -->|exp| RF["ref-exp"]
-  RF -->|expresion| N10["lit-exp: 10"]
+  P["un-programa"] --> S["prim-exp"]
+  S --> O["suma-prim"]
+  S --> D["deref-exp"]
+  D --> V["var-exp: saldo"]
+  S --> I["lit-exp: 5"]
 ```
 
-**Explicación:** en `un-registro`, el tipo `ref(int)` se construye como `ref-tipo(int-tipo)`. En `new-exp`, la expresión inicial del campo es `ref-exp(lit-exp 10)`: el registro es inmutable y la mutabilidad reside en la celda apuntada por su campo `v`.
+**Explicación:** `deref-exp` contiene la expresión que debe producir una referencia. Al evaluarse, consulta el almacén y devuelve el valor guardado en la celda. Ese resultado se utiliza como primer argumento de la suma.
 
-### Ejemplo 10 — Bloque `atomic` que confirma
+#### Ejemplo 10 — Escribir con `set`
 
-```text
+**Expresión concreta:**
+
+```scheme
+set saldo := 250
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> S["set-exp"]
+  S --> R["referencia: var-exp saldo"]
+  S --> V["valor: lit-exp 250"]
+```
+
+**Explicación:** `set-exp` tiene dos componentes: la expresión que debe producir la referencia y la expresión del nuevo valor. El chequeador exige que el tipo del valor coincida con el tipo contenido en la referencia. La operación devuelve `unit`.
+
+### 2.3 Transacciones y reversión (sección 2.4 del enunciado)
+
+#### Ejemplo 11 — Transacción que confirma
+
+**Expresión concreta:**
+
+```scheme
 atomic
-  begin set x := 5; deref(x) end
+  begin
+    set saldo := 80;
+    deref(saldo)
+  end
 onfail (m) -1
 end
 ```
 
+**AST:**
+
 ```mermaid
 graph TD
-  AT["atomic-exp"] -->|cuerpo| BG["begin-exp"]
-  BG -->|primera-exp| ST["set-exp"]
-  ST -->|ref| VX1["var-exp: x"]
-  ST -->|valor| N5["lit-exp: 5"]
-  BG -->|otras-exps| DR["deref-exp"]
-  DR -->|expresion| VX2["var-exp: x"]
-  AT -->|identificador| SM["simbolo: m"]
-  AT -->|manejador| NM1["lit-exp: -1"]
+  P["un-programa"] --> A["atomic-exp"]
+  A --> B["cuerpo: begin-exp"]
+  B --> S["set-exp"]
+  S --> R["var-exp: saldo"]
+  S --> V["lit-exp: 80"]
+  B --> D["deref-exp"]
+  D --> DV["var-exp: saldo"]
+  A --> M["identificador manejador: m"]
+  A --> H["manejador: lit-exp -1"]
 ```
 
-**Explicación:** `atomic-exp` agrupa tres hijos: el `cuerpo` que corre bajo transacción, el símbolo `identificador` del manejador (`m`, de tipo `string-tipo` en `src/tipos.rkt`) y la expresión `manejador` (`lit-exp: -1`).
+**Explicación:** `atomic-exp` reúne el cuerpo transaccional, el identificador del manejador y la expresión del manejador. Si el cuerpo termina normalmente, se confirma la transacción y el valor del bloque es el valor de la última expresión del `begin`, en este caso el contenido leído de `saldo`.
 
-### Ejemplo 11 — Bloque `atomic` con `abort`
+#### Ejemplo 12 — Aborto y ejecución del manejador
 
-```text
+**Expresión concreta:**
+
+```scheme
 atomic
-  begin set x := 42; abort("fallo") end
-onfail (m) print(m)
+  begin
+    set saldo := 0;
+    abort("saldo inválido")
+  end
+onfail (mensaje) print(mensaje)
 end
 ```
 
+**AST:**
+
 ```mermaid
 graph TD
-  AT["atomic-exp"] -->|cuerpo| BG["begin-exp"]
-  BG -->|primera-exp| ST["set-exp"]
-  ST -->|ref| VX["var-exp: x"]
-  ST -->|valor| N42["lit-exp: 42"]
-  BG -->|otras-exps| AB["abort-exp"]
-  AB -->|expresion| CS["cadena-exp: fallo"]
-  AT -->|identificador| SM["simbolo: m"]
-  AT -->|manejador| PR["prim-exp"]
-  PR -->|operador| PP["print-prim"]
-  PR -->|arg 1| VM["var-exp: m"]
+  P["un-programa"] --> A["atomic-exp"]
+  A --> B["begin-exp"]
+  B --> S["set-exp"]
+  S --> R["var-exp: saldo"]
+  S --> Z["lit-exp: 0"]
+  B --> AB["abort-exp"]
+  AB --> MSG["cadena-exp: saldo inválido"]
+  A --> ID["identificador: mensaje"]
+  A --> H["prim-exp: print-prim"]
+  H --> VM["var-exp: mensaje"]
 ```
 
-**Explicación:** `abort-exp` envuelve la expresión de mensaje (`cadena-exp`). Al evaluarse dentro de `atomic-exp`, lanza la señal `aborto-txlang` que revierte el `set-exp`, liga `m` a la cadena `"fallo"` y evalúa `print(m)`.
+**Explicación:** `abort-exp` contiene la expresión que produce el mensaje. Al ocurrir el aborto, la transacción revierte las escrituras realizadas en su almacén y luego evalúa el manejador con el identificador `mensaje` ligado a la cadena del aborto. La salida de `print` es un efecto externo y no se revierte.
 
-### Ejemplo 12 — Bloque `atomic` anidado dentro de otro `atomic`
+#### Ejemplo 13 — Transacciones anidadas
 
-```text
+**Expresión concreta:**
+
+```scheme
 atomic
   begin
-    set a := 2;
-    atomic abort("hija") onfail (m) unit end
+    set saldo := 90;
+    atomic abort("hija") onfail (m) unit end;
+    deref(saldo)
   end
 onfail (e) unit
 end
 ```
 
+**AST:**
+
 ```mermaid
 graph TD
-  AT1["atomic-exp (padre)"] -->|cuerpo| BG["begin-exp"]
-  BG -->|primera-exp| ST["set-exp"]
-  ST -->|ref| VA["var-exp: a"]
-  ST -->|valor| N2["lit-exp: 2"]
-  BG -->|otras-exps| AT2["atomic-exp (hija)"]
-  AT2 -->|cuerpo| AB["abort-exp"]
-  AB -->|expresion| CH["cadena-exp: hija"]
-  AT2 -->|identificador| SM["simbolo: m"]
-  AT2 -->|manejador| U1["unit-exp"]
-  AT1 -->|identificador| SE["simbolo: e"]
-  AT1 -->|manejador| U2["unit-exp"]
+  P["un-programa"] --> AP["atomic-exp padre"]
+  AP --> B["begin-exp"]
+  B --> S["set-exp"]
+  S --> SR["var-exp: saldo"]
+  S --> SV["lit-exp: 90"]
+  B --> AH["atomic-exp hija"]
+  AH --> AB["abort-exp"]
+  AB --> MSG["cadena-exp: hija"]
+  AH --> MID["identificador: m"]
+  AH --> MH["unit-exp"]
+  B --> D["deref-exp"]
+  D --> DV["var-exp: saldo"]
+  AP --> PID["identificador: e"]
+  AP --> PH["unit-exp"]
 ```
 
-**Explicación:** el anidamiento no requiere constructores adicionales en el AST: es un `atomic-exp` dentro del `begin-exp` de otro `atomic-exp`. En ejecución, cada bloque apila su propio marco `una-transaccion` sobre `pila-transacciones` en `src/almacen.rkt`.
+**Explicación:** el árbol de la transacción hija aparece como una subexpresión del `begin-exp` del bloque padre. Si la hija aborta, revierte sus propias escrituras y ejecuta su manejador; el padre continúa. Si un aborto ocurre dentro del manejador de la hija, puede propagarse y ser capturado por el bloque padre.
+
+### 2.4 Chequeo de tipos (sección 2.5 del enunciado)
+
+Los siguientes ejemplos muestran anotaciones y construcciones que el chequeador debe analizar. Los ejemplos ilustran la estructura sintáctica y la información de tipos presente en el AST; no sustituyen las pruebas de aceptación y rechazo del archivo `pruebas-txlang.rkt`.
+
+#### Ejemplo 14 — Tipo de referencia y asignación compatible
+
+**Expresión concreta:**
+
+```scheme
+let r = ref(10) in
+  set r := 20
+end
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> L["let-exp"]
+  L --> V["variable: r"]
+  L --> R["ref-exp"]
+  R --> I["lit-exp: 10"]
+  L --> S["set-exp"]
+  S --> RV["var-exp: r"]
+  S --> N["lit-exp: 20"]
+```
+
+**Explicación:** la expresión inicial `ref(10)` tiene tipo `ref(int)`. Por tanto, el valor asignado a través de `set` debe ser de tipo `int`. El ejemplo presenta una asignación compatible.
+
+#### Ejemplo 15 — Tipo de procedimiento y aplicación
+
+**Expresión concreta:**
+
+```scheme
+apply proc (nombre: string, edad: int)
+  concat(nombre, to-string(edad))
+end ("Ana", 21)
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> A["apply-exp"]
+  A --> PR["proc-exp"]
+  PR --> P1["parámetro: nombre"]
+  P1 --> T1["string-tipo"]
+  PR --> P2["parámetro: edad"]
+  P2 --> T2["int-tipo"]
+  PR --> C["prim-exp: concat-prim"]
+  C --> N["var-exp: nombre"]
+  C --> TS["prim-exp: to-string-prim"]
+  TS --> E["var-exp: edad"]
+  A --> ARG1["cadena-exp: Ana"]
+  A --> ARG2["lit-exp: 21"]
+```
+
+**Explicación:** `proc-exp` almacena los parámetros y sus anotaciones de tipo. El tipo del procedimiento es `(string, int -> string)`. `apply-exp` contiene la expresión del procedimiento y dos argumentos cuyos tipos deben corresponder, en el mismo orden, con los parámetros.
+
+#### Ejemplo 16 — Tipo de registro y acceso a campo
+
+**Expresión concreta:**
+
+```scheme
+record Producto { nombre: string, precio: float }
+field(new Producto { nombre = "Libro", precio = 12.5 }, precio)
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> R["un-registro: Producto"]
+  R --> F1["campo: nombre"]
+  F1 --> T1["string-tipo"]
+  R --> F2["campo: precio"]
+  F2 --> T2["float-tipo"]
+  P --> FD["field-exp"]
+  FD --> NW["new-exp: Producto"]
+  NW --> C1["campo nombre"]
+  C1 --> S["cadena-exp: Libro"]
+  NW --> C2["campo precio"]
+  C2 --> FL["flotante-exp: 12.5"]
+  FD --> ID["nombre-campo: precio"]
+```
+
+**Explicación:** `registro-tipo` es el constructor utilizado cuando el nombre de un registro aparece como anotación de tipo; en este ejemplo, la declaración `un-registro` establece la estructura de `Producto`. `new-exp` construye el valor con sus campos y `field-exp` accede al campo `precio`. El chequeador comprueba que el registro declare ese campo.
+
+### 2.5 Valores del lenguaje (sección 2.6 del enunciado)
+
+#### Ejemplo 17 — Valores enteros, flotantes y booleanos
+
+**Expresión concreta:**
+
+```scheme
+if and(>(4, 2), true) then 3.5 else 0.0 end
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> I["if-exp"]
+  I --> C["prim-exp: and-prim"]
+  C --> G["prim-exp: mayor-prim"]
+  G --> A["lit-exp: 4"]
+  G --> B["lit-exp: 2"]
+  C --> T["true-exp"]
+  I --> E1["flotante-exp: 3.5"]
+  I --> E2["flotante-exp: 0.0"]
+```
+
+**Explicación:** los enteros se representan con `lit-exp`, los flotantes con `flotante-exp` y el booleano verdadero con `true-exp`. La condición del `if` combina una comparación y un valor booleano mediante `and-prim`. Las dos ramas devuelven flotantes.
+
+#### Ejemplo 18 — Cadenas, caracteres y conversiones
+
+**Expresión concreta:**
+
+```scheme
+concat("A", to-string(to-number("7")))
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> C["prim-exp: concat-prim"]
+  C --> A["cadena-exp: A"]
+  C --> TS["prim-exp: to-string-prim"]
+  TS --> TN["prim-exp: to-number-prim"]
+  TN --> S["cadena-exp: 7"]
+```
+
+**Explicación:** `cadena-exp` representa los literales de cadena. Las primitivas `to-number-prim` y `to-string-prim` aparecen como nodos `prim-exp` anidados. La gramática también incluye `caracter-exp`, que se muestra en el ejemplo siguiente.
+
+#### Ejemplo 19 — Valor carácter y valor `unit`
+
+**Expresión concreta:**
+
+```scheme
+begin
+  print('A');
+  unit
+end
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> B["begin-exp"]
+  B --> PR["prim-exp: print-prim"]
+  PR --> CH["caracter-exp: 'A'"]
+  B --> U["unit-exp"]
+```
+
+**Explicación:** el literal `'A'` genera `caracter-exp`. La llamada a `print` produce un `prim-exp` y el valor `unit` genera `unit-exp`. `begin-exp` evalúa ambas expresiones en orden y devuelve el resultado de la última, que es `unit`.
+
+#### Ejemplo 20 — Procedimiento como valor y clausura
+
+**Expresión concreta:**
+
+```scheme
+let incremento = proc (x: int) +(x, 1) end in
+  incremento
+end
+```
+
+**AST:**
+
+```mermaid
+graph TD
+  P["un-programa"] --> L["let-exp"]
+  L --> V["variable: incremento"]
+  L --> PR["proc-exp"]
+  PR --> PA["parámetro: x"]
+  PA --> TI["int-tipo"]
+  PR --> C["prim-exp: suma-prim"]
+  C --> X["var-exp: x"]
+  C --> U["lit-exp: 1"]
+  L --> BODY["cuerpo: var-exp incremento"]
+```
+
+**Explicación:** `proc-exp` representa el procedimiento como expresión. Al evaluarse, el intérprete crea una clausura que contiene los parámetros, el cuerpo y el ambiente de definición. `let-exp` liga el identificador `incremento` al valor procedimiento; la expresión final devuelve ese valor.
 
 ---
 
 ## 3. Traza de evaluación
 
-### Programa de transacciones anidadas
+### 3.1 Programa con transacciones anidadas
 
-```text
+**Expresión a evaluar:**
+
+```scheme
 let a = ref(1), b = ref(1) in
   begin
     atomic
       begin
         set a := 2;
         atomic
-          begin set b := 99; abort("hija") end
+          begin
+            set b := 99;
+            abort("hija")
+          end
         onfail (m) unit
         end;
         set b := +(deref(b), 10)
@@ -358,55 +706,59 @@ let a = ref(1), b = ref(1) in
 end
 ```
 
-### Notación y pasos de $\text{value-of}$
+**Ambientes y notación:**
 
-Sea $\rho_0 = \text{ambiente-vacio}()$, $\ell_i = \text{referencia-val}(i)$, $\rho_1 = \text{ambiente-extendido}([a, b],\, [\ell_0, \ell_1],\, \rho_0)$ y $\rho_m = \text{ambiente-extendido}([m],\, [\text{cadena-val}(\text{"hija"})],\, \rho_1)$. Denotamos `almacen-global` como $\sigma$ y `pila-transacciones` como $\tau$, donde $\text{tx}(k, R)$ abrevia `una-transaccion(tamano = k, registro = R)`.
+- \(\rho_0 = \text{empty-env}\).
+- \(\ell_0 = \text{referencia-val}(0)\) y \(\ell_1 = \text{referencia-val}(1)\).
+- \(\rho_1 = [a \mapsto \ell_0,\ b \mapsto \ell_1]\rho_0\).
+- \(\rho_m = [m \mapsto \text{cadena-val}("hija")]\rho_1\).
+- \(\sigma\) representa `almacen-global`.
+- \(\tau\) representa `pila-transacciones`.
+- \(\operatorname{tx}(n,R)\) representa una transacción con tamaño inicial \(n\) y registro \(R\).
 
-$$
-\text{value-of}(P,\, \rho_0) \quad \text{con } \sigma_0 = [],\ \tau_0 = []
-$$
+**Pasos de evaluación:**
 
-| Paso | Expresión / operación | Ambiente | Almacén ($\sigma$) | Pila ($\tau$) | Valor / señal |
-|---|---|---|---|---|---|
-| 1 | `ref(1)` y `ref(1)` en `let` | $\rho_0$ | $[0 \mapsto 1,\ 1 \mapsto 1]$ | $[]$ | $\ell_0,\ \ell_1$ |
-| 2 | Abrir `atomic` padre (`abrir-transaccion!`) | $\rho_1$ | $[0 \mapsto 1,\ 1 \mapsto 1]$ | $[\text{tx}(2, [])]$ | — |
-| 3 | `set a := 2` (`asignar-ref!`) | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 1]$ | $[\text{tx}(2, [(0 \cdot 1)])]$ | `unit-val()` |
-| 4 | Abrir `atomic` hija (`abrir-transaccion!`) | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 1]$ | $[\text{tx}(2, []),\ \text{tx}(2, [(0 \cdot 1)])]$ | — |
-| 5 | `set b := 99` (solo en el marco hija) | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 99]$ | $[\text{tx}(2, [(1 \cdot 1)]),\ \text{tx}(2, [(0 \cdot 1)])]$ | `unit-val()` |
-| 6 | `abort("hija")` (`raise`) | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 99]$ | $[\text{tx}(2, [(1 \cdot 1)]),\ \text{tx}(2, [(0 \cdot 1)])]$ | `(aborto-txlang "hija")` |
-| 7 | `revertir-transaccion!` en la hija | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 1]$ | $[\text{tx}(2, [(0 \cdot 1)])]$ | — |
-| 8 | Manejador hija `unit` en $\rho_m$ | $\rho_m$ | $[0 \mapsto 2,\ 1 \mapsto 1]$ | $[\text{tx}(2, [(0 \cdot 1)])]$ | `unit-val()` |
-| 9 | `set b := +(deref(b), 10)` | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 11]$ | $[\text{tx}(2, [(1 \cdot 1), (0 \cdot 1)])]$ | `unit-val()` |
-| 10 | `confirmar-transaccion!` en el padre | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 11]$ | $[]$ | `unit-val()` |
-| 11 | `+(deref(a), deref(b))` | $\rho_1$ | $[0 \mapsto 2,\ 1 \mapsto 11]$ | $[]$ | `entero-val(13)` |
+| Paso | Operación | Ambiente | Almacén \(\sigma\) | Pila \(\tau\) | Resultado |
+|---:|---|---|---|---|---|
+| 1 | Evaluar `ref(1)` para `a` y `b` | \(\rho_0\) | \([0\mapsto1,\ 1\mapsto1]\) | `[]` | \(\ell_0,\ell_1\) |
+| 2 | Abrir transacción padre | \(\rho_1\) | \([0\mapsto1,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[])]\) | — |
+| 3 | `set a := 2` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | `unit` |
+| 4 | Abrir transacción hija | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[]),\operatorname{tx}(2,[(0,1)])]\) | — |
+| 5 | `set b := 99` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto99]\) | \([\operatorname{tx}(2,[(1,1)]),\operatorname{tx}(2,[(0,1)])]\) | `unit` |
+| 6 | `abort("hija")` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto99]\) | Sin cambio | Señal de aborto |
+| 7 | Revertir hija | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | — |
+| 8 | Ejecutar manejador hija `unit` | \(\rho_m\) | \([0\mapsto2,\ 1\mapsto1]\) | \([\operatorname{tx}(2,[(0,1)])]\) | `unit` |
+| 9 | `set b := +(deref(b), 10)` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | \([\operatorname{tx}(2,[(1,1),(0,1)])]\) | `unit` |
+| 10 | Confirmar transacción padre | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | `[]` | `unit` |
+| 11 | Evaluar `+(deref(a), deref(b))` | \(\rho_1\) | \([0\mapsto2,\ 1\mapsto11]\) | `[]` | `entero-val(13)` |
 
-El aborto de la hija deshizo únicamente su escritura `b := 99` sin tocar `a = 2`, por lo que el padre leyó `1` en `deref(b)` y sumó `10`. Como el manejador `onfail (m)` corre fuera del `with-handlers` de la hija, un `abort` dentro de ese manejador habría sido atrapado por el padre.
+La transacción hija revierte únicamente su escritura sobre `b`, restaurándolo a `1`. El padre conserva su escritura sobre `a`, continúa y escribe `11` en `b`. Al confirmar el padre, ambas escrituras quedan en el almacén. El resultado final es \(2+11=13\).
 
-En el caso contrario —cuando la hija termina bien y luego el padre aborta—, `confirmar-transaccion!` detecta que el padre sigue en `pila-transacciones` y transfiere con `agregar-nuevas` al registro del padre las entradas de la hija sobre celdas previas al padre que este aún no había registrado. Así, cuando el padre aborta después, `revertir-transaccion!` deshace tanto las escrituras del padre como las confirmadas por la hija y descarta mediante `primeros-n` las celdas creadas en ambos bloques.
-
-### Cadena de ambientes
+### 3.2 Cadena de ambientes
 
 ```mermaid
 graph LR
-  EM["rho_m: ambiente-extendido (m = hija)"] -->|extiende| E1["rho_1: ambiente-extendido (a = ref 0, b = ref 1)"]
-  E1 -->|extiende| E0["rho_0: ambiente-vacio"]
+  EM["rho_m: m = cadena-val hija"] -->|extiende| E1["rho_1: a = ref 0, b = ref 1"]
+  E1 -->|extiende| E0["rho_0: empty-env"]
   classDef empty fill:#eee,stroke:#888,color:#555;
   class E0 empty;
 ```
+
+La cadena muestra el ambiente del manejador de la hija extendiendo el ambiente del programa. \(\rho_1\) extiende directamente `empty-env`; no se agrega un segundo nodo para representar nuevamente el ambiente vacío.
 
 ---
 
 ## 4. Estado del almacén en una transacción
 
-En `src/almacen.rkt`, `almacen-global` guarda las celdas indexadas desde $0$ y `pila-transacciones` apila marcos `una-transaccion(tamano, registro)`.
+### 4.1 Programa
 
-```text
+```scheme
 let saldo = ref(100) in
   begin
     atomic
-      let temp = ref(50) in
+      let temporal = ref(50) in
         begin
-          set saldo := -(deref(saldo), deref(temp));
+          set saldo := -(deref(saldo), deref(temporal));
           print(deref(saldo));
           abort("fondos insuficientes")
         end
@@ -418,53 +770,61 @@ let saldo = ref(100) in
 end
 ```
 
-**Antes de entrar al bloque:**
+### 4.2 Antes de entrar al bloque
+
+La referencia `saldo` ocupa la posición `0` y contiene `100`. Todavía no hay transacciones abiertas.
 
 ```mermaid
 graph LR
-  subgraph almacen_0 ["almacen-global (tamano = 1)"]
-    c0["0: entero-val 100"]
+  subgraph S0["Almacén antes de atomic (tamaño = 1)"]
+    C0["0: entero-val 100"]
   end
-  subgraph pila_0 ["pila-transacciones"]
-    p0["vacia ()"]
+  subgraph T0["Pila de transacciones"]
+    EMPTY["vacía"]
   end
 ```
 
-**Dentro del bloque, con las escrituras hechas (antes de `abort`):**
+### 4.3 Dentro del bloque, después de las escrituras y antes del aborto
+
+`temporal` crea la celda `1`. La asignación modifica `saldo` a `50`. El registro conserva el valor anterior de la celda `0`.
 
 ```mermaid
 graph LR
-  subgraph almacen_1 ["almacen-global dentro del bloque (tamano = 2)"]
-    d0["0: entero-val 50"]
-    d1["1: entero-val 50 (creada adentro)"]
+  subgraph S1["Almacén dentro de atomic (tamaño = 2)"]
+    D0["0: entero-val 50"]
+    D1["1: entero-val 50 (creada dentro)"]
   end
-  subgraph diario ["una-transaccion en pila-transacciones"]
-    t0["tamano: 1"]
-    r0["registro: (0 . entero-val 100)"]
-    t0 --> r0
+  subgraph T1["Registro de la transacción"]
+    SIZE["tamaño inicial: 1"]
+    LOG["celda 0 → entero-val 100"]
+    SIZE --> LOG
   end
-  classDef nuevo fill:#fff3cd,stroke:#b8860b;
-  class d0,d1 nuevo;
+  classDef changed fill:#fff3cd,stroke:#b8860b,color:#333;
+  class D0,D1 changed;
 ```
 
-**Después de revertir:**
+### 4.4 Después de revertir
+
+La reversión restaura la posición `0` a `100` y trunca el almacén al tamaño inicial `1`; por eso la posición `1` desaparece. La pila queda vacía.
 
 ```mermaid
 graph LR
-  subgraph almacen_2 ["almacen-global tras revertir (tamano = 1)"]
-    e0["0: entero-val 100"]
+  subgraph S2["Almacén después de revertir (tamaño = 1)"]
+    E0["0: entero-val 100"]
   end
-  subgraph pila_2 ["pila-transacciones"]
-    p2["vacia ()"]
+  subgraph T2["Pila de transacciones"]
+    EMPTY2["vacía"]
   end
 ```
 
-**Explicación:** al entrar a `atomic`, `abrir-transaccion!` apiló `una-transaccion(1, ())`. Dentro del bloque, `ref(50)` reservó la posición `1`, `set saldo := 50` anotó `(0 . entero-val 100)` en `registro` antes de sobrescribir la posición `0`, y `print(deref(saldo))` imprimió el valor tentativo `50`. Al evaluarse `abort("fondos insuficientes")`, `revertir-transaccion!` desapiló la transacción, restauró la celda `0` a `entero-val 100` con `restaurar-registro!` y recortó `almacen-global` a longitud `1` mediante `primeros-n`, descartando la celda `1`. Por eso `deref(saldo)` devuelve `100` al final. Sin embargo, el `50` impreso en consola permanece visible: las escrituras en `almacen-global` son efectos reversibles controlados por el registro de la transacción, mientras que la salida por `print` es un efecto externo irreversible que no forma parte del almacén.
+**Explicación:** al abrir `atomic`, la transacción guarda el tamaño inicial del almacén (`1`). La creación de `temporal` añade la posición `1`. Antes de sobrescribir `saldo`, el mecanismo de registro guarda el valor previo de la posición `0`, que era `entero-val 100`. Cuando se ejecuta `abort`, la reversión restaura ese valor y elimina las celdas agregadas después del tamaño inicial. Por eso el almacén vuelve a ser idéntico al de entrada.
+
+La llamada `print` puede haber mostrado `50` antes del aborto. Esa salida es un efecto externo y no forma parte del almacén; por tanto, la reversión de las celdas no borra lo que ya se imprimió. El manejador devuelve `-1`, pero después el programa ejecuta `deref(saldo)`, que lee `100`.
 
 ---
 
 ## 5. Referencias
 
-- Friedman, D. P., & Wand, M. *Essentials of Programming Languages*, 3.ª ed., MIT Press, 2008. Secciones 2.1–2.4 (ASTs y `define-datatype`), 3.1–3.4 (`value-of`, ambientes y clausuras), 4.1–4.3 (almacén y referencias explícitas) y 7.1–7.3 (chequeo de tipos).
-- Delgado S., C. A. *Proyecto final — Construcción interpretador TxLang-UV*. Enunciado del curso, Universidad del Valle, 2026. Secciones 2, 4.2, 5 y Anexos.
-- Implementación del grupo: `src/sintaxis.rkt`, `src/ambiente.rkt`, `src/almacen.rkt`, `src/valores.rkt` y `src/interprete.rkt`.
+- Friedman, D. P., & Wand, M. *Essentials of Programming Languages*, 3.ª ed., MIT Press, 2008. Secciones 2.1–2.4 (representación de programas y AST), 3.1–3.4 (evaluación, ambientes y procedimientos), 4.1–4.3 (almacén y referencias) y 7.1–7.3 (sistemas y chequeo de tipos).
+- Delgado S., C. A. *Proyecto final — Construcción de interpretador TxLang-UV*. Enunciado del curso Fundamentos de Interpretación y Compilación de Lenguajes de Programación, Universidad del Valle, 2026. Secciones 2.1–2.6, 4.2 y 5.
+- Implementación del grupo: `src/sintaxis.rkt`, `src/ambiente.rkt`, `src/almacen.rkt`, `src/valores.rkt`, `src/tipos.rkt`, `src/interprete.rkt`, `src/unparse.rkt` y `src/interfaz.rkt`.
